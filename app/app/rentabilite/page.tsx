@@ -5,6 +5,8 @@ import { ChevronRight, Trash2, Upload } from 'lucide-react';
 import {
   MOIS,
   resultatMensuel,
+  categoriePnl,
+  CATEGORIES_SANS_TVA,
   type LignePnlMensuelle,
   type TypePrevisionnel,
   type CategorieCharge,
@@ -51,12 +53,13 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
   { valeur: 'autresAchatsChargesExternes', label: 'Charges externes' },
   { valeur: 'achatsMarchandisesMp', label: 'Achats / matières' },
   { valeur: 'salairesEtCharges', label: 'Salaires et charges' },
+  { valeur: 'remunerationDirigeant', label: 'Rémunération du dirigeant' },
   { valeur: 'impotsEtTaxes', label: 'Impôts et taxes' },
   { valeur: 'chargesFinancieres', label: 'Charges financières' },
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon } = useDossier();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
   const pnlMensuel = entrees.pnl;
@@ -156,7 +159,20 @@ export default function RentabilitePage() {
 
   // Saisies manuelles rattachées à une catégorie de charge (pour le détail sous « Résultat détaillé »).
   const saisiesCategorie = (cat: keyof LignePnlMensuelle) =>
-    previsionnels.filter((mv) => mv.type === 'charge_prevue' && (mv.categorie ?? 'autresAchatsChargesExternes') === cat);
+    previsionnels.filter((mv) => mv.type === 'charge_prevue' && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat);
+  // Charges sociales reprises automatiquement du paramétrage (échéancier ou taux URSSAF).
+  const chargesSocialesAuto = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesSocialesAuto ?? 0), 0);
+  const ligneAuto = (cat: keyof LignePnlMensuelle) => cat === 'salairesEtCharges' && chargesSocialesAuto > 0;
+  const changerCategorie = (c: CategorieCharge) => {
+    setCategorie(c);
+    // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt.
+    if (CATEGORIES_SANS_TVA.has(c)) setTva(0);
+  };
+  const supprimerDoublonsUrssaf = () => {
+    const liste = saisiesUrssafEnDoublon.map((m) => `• ${m.libelle} (${eur(m.montantHt)}, ${MOIS[m.moisIndex]})`).join('\n');
+    if (!window.confirm(`Supprimer ces ${saisiesUrssafEnDoublon.length} saisies URSSAF ?\n\n${liste}\n\nL’échéancier URSSAF du paramétrage sera repris automatiquement dans le résultat.`)) return;
+    for (const m of saisiesUrssafEnDoublon) supprimerPrevisionnel(m.id);
+  };
 
   const LABEL_TYPE: Record<TypePrevisionnel, string> = {
     facture_a_venir: 'Produit',
@@ -168,6 +184,23 @@ export default function RentabilitePage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Rentabilité" subtitle="L’activité gagne-t-elle vraiment de l’argent ? Compte de résultat détaillé, mois par mois." />
+
+      {saisiesUrssafEnDoublon.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <p className="min-w-0 flex-1">
+            <strong>URSSAF comptée deux fois.</strong> {saisiesUrssafEnDoublon.length} charge(s) saisie(s) à la main (
+            {saisiesUrssafEnDoublon.slice(0, 4).map((m) => m.libelle).join(', ')}
+            {saisiesUrssafEnDoublon.length > 4 ? '…' : ''}) font double emploi avec l’échéancier URSSAF du paramétrage, déjà prélevé
+            dans le plan de trésorerie. Une fois ces saisies supprimées, l’échéancier est repris automatiquement dans « Salaires et charges ».
+          </p>
+          <button
+            onClick={supprimerDoublonsUrssaf}
+            className="flex-none rounded-full border border-amber-300 bg-white px-3.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+          >
+            Supprimer ces saisies
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <KpiCard label="CA HT annuel" value={eur(a.caHt)} />
@@ -224,16 +257,26 @@ export default function RentabilitePage() {
                     {ouvert && (
                       <tr>
                         <td colSpan={14} className="bg-slate-50 px-3 py-2">
-                          {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 ? (
+                          {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) ? (
                             <p className="text-xs text-slate-700">Aucun détail pour cette catégorie (importez un FEC ou ajoutez une charge en saisie manuelle).</p>
                           ) : (
                             <div className="space-y-1.5">
+                              {ligneAuto(l.cat as keyof LignePnlMensuelle) && (
+                                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm">
+                                  <span className="flex flex-wrap items-center gap-2 text-slate-800">
+                                    Charges sociales (URSSAF)
+                                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">automatique</span>
+                                    <span className="text-[10px] text-slate-500">depuis l’échéancier du paramétrage</span>
+                                  </span>
+                                  <span className="tabular-nums font-medium text-slate-800">{eur(chargesSocialesAuto)}</span>
+                                </div>
+                              )}
                               {/* Charges saisies à la main dans cette catégorie */}
                               {saisiesCategorie(l.cat as keyof LignePnlMensuelle).map((mv) => (
                                 <div key={mv.id} className="flex items-center justify-between gap-3 rounded-lg border border-brand/15 bg-brand/[0.04] px-3 py-2 text-sm">
                                   <span className="flex flex-wrap items-center gap-2 text-slate-800">
                                     {mv.libelle}
-                                    <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium text-brand">saisi{mv.estFixe ? ' · fixe' : ''}</span>
+                                    <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium text-brand">saisi{mv.estFixe ? ' · fixe' : ''}{mv.categorie === 'remunerationDirigeant' ? ' · rémunération dirigeant' : ''}</span>
                                     <span className="text-[10px] text-slate-500">dès {MOIS_COURT[mv.moisIndex]}{mv.delaiPaiementJours ? ` · paiement +${mv.delaiPaiementJours}j` : ''}</span>
                                   </span>
                                   <span className="tabular-nums font-medium text-slate-800">{eur(mv.montantHt)}{mv.estFixe ? ' /mois' : ''}</span>
@@ -398,7 +441,7 @@ export default function RentabilitePage() {
             </>
           ) : (
             <>
-              <select className={`${champ} md:col-span-2`} value={categorie} onChange={(e) => setCategorie(e.target.value as CategorieCharge)}>
+              <select className={`${champ} md:col-span-2`} value={categorie} onChange={(e) => changerCategorie(e.target.value as CategorieCharge)}>
                 {CATEGORIES_SAISIE.map((c) => (<option key={c.valeur} value={c.valeur} className="bg-white">{c.label}</option>))}
               </select>
               <select className={`${champ} md:col-span-1`} value={estFixe ? 'fixe' : 'ponctuelle'} onChange={(e) => setEstFixe(e.target.value === 'fixe')} title="Charge fixe (répétée chaque mois) ou ponctuelle">
@@ -476,6 +519,16 @@ export default function RentabilitePage() {
                         `Encaissé ${MOIS_COURT[mv.moisEncaissement ?? mv.moisIndex]}`
                       ) : (
                         <span className="inline-flex items-center gap-1.5">
+                          {mv.type === 'charge_prevue' && (
+                            <select
+                              value={mv.categorie ?? 'autresAchatsChargesExternes'}
+                              onChange={(e) => majPrevisionnel(mv.id, { categorie: e.target.value as CategorieCharge })}
+                              className="max-w-[11rem] rounded-lg border border-transparent bg-transparent px-1 py-1 text-[11px] text-slate-700 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none"
+                              title="Catégorie du compte de résultat"
+                            >
+                              {CATEGORIES_SAISIE.map((c) => (<option key={c.valeur} value={c.valeur}>{c.label}</option>))}
+                            </select>
+                          )}
                           <select
                             value={mv.estFixe ? 'fixe' : 'ponctuelle'}
                             onChange={(e) => majPrevisionnel(mv.id, { estFixe: e.target.value === 'fixe' })}

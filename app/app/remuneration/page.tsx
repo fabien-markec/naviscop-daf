@@ -40,7 +40,8 @@ export default function RemunerationPage() {
           label="Finançable durablement"
           value={`${eur(capacite.capaciteActuelleMensuelle)} / mois`}
           tone={capacite.capaciteActuelleMensuelle <= 0 ? 'negative' : 'positive'}
-          info="Ce que l'activité peut vous verser chaque mois, en plus, sans puiser dans la trésorerie (à partir du cash généré)."
+          hint={capacite.dejaVerseMensuel > 0 ? `charges comprises, dont ${eur(capacite.dejaVerseMensuel)} / mois déjà versés` : 'charges sociales comprises'}
+          info="Ce que l'activité peut consacrer chaque mois à votre rémunération, charges sociales comprises, sans puiser dans la trésorerie : cash généré + ce qui vous est déjà versé dans le résultat (rémunération du dirigeant et ses cotisations), pour ne pas le compter deux fois."
         />
         <KpiCard label="Taux de marge" value={pct(capacite.tauxMarge)} info="Part du chiffre d'affaires qui reste après les achats directs. C'est ce qui finance vos charges et votre rémunération." />
         <KpiCard label="CA annuel actuel" value={eur(capacite.caActuelAnnuel)} />

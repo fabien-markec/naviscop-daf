@@ -5,6 +5,10 @@ import {
   calculerTableauDeBord,
   fusionnerPrevisionnels,
   appliquerCoutDirigeantIS,
+  appliquerChargesSocialesExploitant,
+  saisiesChargesSocialesManuelles,
+  projeterFiscalite,
+  moisEnCoursExercice,
   appliquerBalanceCumulee,
   dernierMoisActif,
   type EntreesMoteur,
@@ -86,6 +90,14 @@ interface DossierContextValue {
   planActions: ActionItem[];
   /** Dernier mois clôturé (réalisé). Les prévisions de ces mois sont ignorées. */
   moisClotureIndex: number;
+  /** Mois en cours de l'exercice (0-11), à la date du jour. */
+  moisCourant: number;
+  /**
+   * Charges saisies à la main qui ressemblent à de l'URSSAF alors que l'échéancier URSSAF du
+   * paramétrage est rempli : double compte. Tant qu'il en reste, l'échéancier n'est pas repris
+   * automatiquement dans le résultat (on n'ajoute pas un 2e double compte).
+   */
+  saisiesUrssafEnDoublon: MouvementPrevisionnel[];
   tableauDeBord: ReturnType<typeof calculerTableauDeBord>;
   chargement: boolean;
   connecte: boolean;
@@ -220,9 +232,17 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     const actif = ws.dossiers.find((d) => d.id === ws.actifId) ?? null;
     const base = actif ? actif.entreesBase : entreesVides();
     const clot = actif?.moisClotureIndex ?? -1;
-    const entrees = actif
+    const moisCourant = moisEnCoursExercice(actif?.exercice);
+    const fusion = actif
       ? appliquerCoutDirigeantIS(fusionnerPrevisionnels(actif.entreesBase, actif.previsionnels, clot), clot)
       : base;
+    // URSSAF saisie à la main ET échéancier du paramétrage rempli = double compte à signaler.
+    const profil = actif?.entreesBase.profilFiscal;
+    const urssafProjetee = profil ? projeterFiscalite(fusion, profil).annuel.urssaf : 0;
+    const saisiesUrssafEnDoublon =
+      actif && urssafProjetee > 0 ? saisiesChargesSocialesManuelles(actif.previsionnels) : [];
+    // À l'IR / en micro, l'URSSAF projetée entre dans le résultat, sauf si elle y est déjà à la main.
+    const entrees = actif && saisiesUrssafEnDoublon.length === 0 ? appliquerChargesSocialesExploitant(fusion, clot) : fusion;
 
     return {
       role: ws.role,
@@ -238,10 +258,12 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       previsionnels: actif ? actif.previsionnels : [],
       planActions: actif?.planActions ?? [],
       moisClotureIndex: actif?.moisClotureIndex ?? -1,
+      moisCourant,
+      saisiesUrssafEnDoublon,
       dateBilan: actif?.dateBilan ?? '',
       exercice: actif?.exercice ?? 0,
       profilFiscal: actif?.entreesBase.profilFiscal,
-      tableauDeBord: calculerTableauDeBord(entrees, actif?.moisClotureIndex ?? -1),
+      tableauDeBord: calculerTableauDeBord(entrees, actif?.moisClotureIndex ?? -1, moisCourant),
       chargement,
       connecte: supabaseConfigured,
       ouvrirDossier: (id) => setWs((s) => ({ ...s, actifId: id })),

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { MOIS, calculerTableauDeBord, calculerCashDisponible, dernierMoisActif } from '@naviscop/finance-engine';
+import { MOIS, calculerPnl, chargesFixesAnnuelles, coutDirigeantDansResultat } from '@naviscop/finance-engine';
 import { useDossier } from '@/lib/dossier-context';
 import { eur, pct } from '@/lib/format';
 import { KpiCard, StatBar, PageHeader, Section, ListeAlertes } from '@/components/ui';
@@ -11,6 +11,8 @@ import { CashDisponibleCard } from '@/components/enveloppes';
 import { ChevronDown } from 'lucide-react';
 
 type VueDashboard = 'aujourdhui' | 'annee' | 'perso';
+
+const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 
 const STATUT_LABEL: Record<string, string> = {
   a_faire: 'À faire',
@@ -24,25 +26,30 @@ const STATUT_STYLE: Record<string, string> = {
 };
 
 export default function DashboardPage() {
-  const { entrees, entreesReel, moisClotureIndex, previsionnels, planActions } = useDossier();
+  const { entrees, previsionnels, planActions, tableauDeBord, moisCourant, saisiesUrssafEnDoublon } = useDossier();
   const [vue, setVue] = useState<VueDashboard>('aujourdhui');
-  const [moisPerso, setMoisPerso] = useState(() => dernierMoisActif(entreesReel));
+  const [moisPersoChoisi, setMoisPerso] = useState<number | null>(null);
+  const moisPerso = moisPersoChoisi ?? moisCourant;
 
-  // Vue « à aujourd'hui » = réalisé seul ; « fin d'année » / « personnalisé » = base + prévisions.
-  const entreesVue = vue === 'aujourdhui' ? entreesReel : entrees;
-  const tdb = useMemo(() => calculerTableauDeBord(entreesVue, moisClotureIndex ?? -1), [entreesVue, moisClotureIndex]);
-  const { kpis, tresorerie, pnl, alertes } = tdb;
-  const moisRef =
-    vue === 'annee' ? 11 : vue === 'perso' ? moisPerso : tresorerie.moisADateIndex >= 0 ? tresorerie.moisADateIndex : 11;
+  // Toutes les vues lisent le plan complet (réalisé + saisies) ; seule la date d'arrêt change :
+  // fin du mois en cours (« à aujourd'hui »), fin d'année, ou mois choisi.
+  // (Avant : « à aujourd'hui » ne lisait que l'import comptable et tombait à vide pour un dossier saisi à la main.)
+  const { kpis, tresorerie, pnl, alertes, cashDisponible } = tableauDeBord;
+  const moisRef = vue === 'annee' ? 11 : vue === 'perso' ? moisPerso : moisCourant;
+  const nomMoisRef = MOIS[moisRef].toLowerCase();
   const soldeADate = tresorerie.parMois[moisRef]?.soldeFin ?? kpis.tresorerieDisponible;
-  // Cash réellement disponible « à la fin du mois en cours ».
-  // On part TOUJOURS du plan de trésorerie complet (entrees fusionnées), quelle que soit la vue,
-  // pour que le solde bancaire affiché corresponde exactement au plan de trésorerie.
-  const cashDisponible = useMemo(() => calculerCashDisponible(entrees), [entrees]);
+  // Compte de résultat cumulé de janvier à la fin du mois de référence.
+  const pnlCumul = useMemo(() => calculerPnl(entrees.pnl.slice(0, moisRef + 1)).annuel, [entrees, moisRef]);
+  const gestion = vue === 'annee' ? pnl.annuel : pnlCumul;
+  const aFin = vue === 'annee' ? 'sur l’année' : `à fin ${nomMoisRef}`;
+  const resultatRef = vue === 'annee' ? kpis.resultatPrevisionnel : pnlCumul.resultatNet;
+  const horizonBorne = (idx: number, nb: number) =>
+    `fin ${MOIS[idx].toLowerCase()}${moisCourant + nb > 11 ? ' (fin d’exercice)' : ''}`;
+  const coutDirigeant = coutDirigeantDansResultat(entrees);
   const sansPrevision = vue !== 'aujourdhui' && previsionnels.length === 0;
   const [voyantsOuverts, setVoyantsOuverts] = useState(false);
   const chartData = tresorerie.parMois.map((m, i) => ({
-    mois: MOIS[i].slice(0, 3),
+    mois: MOIS_COURT[i],
     solde: m.soldeFin,
     resultatCumule: pnl.resultatCumule[i],
   }));
@@ -61,7 +68,7 @@ export default function DashboardPage() {
   const caClients = (detail?.clients ?? []).reduce((acc, c) => acc + c.caHt, 0) || 1;
   const partTopClient = topClients[0] ? topClients[0].caHt / caClients : 0;
   const risqueDependance = partTopClient >= 0.35;
-  const poidsChargesFixes = pnl.annuel.chargesFixesTotales / caHt;
+  const poidsChargesFixes = chargesFixesAnnuelles(entrees).montant / caHt;
 
   return (
     <div className="space-y-6">
@@ -104,9 +111,19 @@ export default function DashboardPage() {
         )}
         <span className="text-xs text-slate-700">
           Situation à fin <strong>{MOIS[moisRef]}</strong>
-          {vue === 'aujourdhui' ? ' (dernier mois réalisé)' : vue === 'annee' ? ' (projeté)' : ''}
+          {vue === 'aujourdhui' ? ' (mois en cours)' : vue === 'annee' ? ' (projeté)' : ''}
         </span>
       </div>
+
+      {saisiesUrssafEnDoublon.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          L’URSSAF est comptée deux fois : {saisiesUrssafEnDoublon.length} charge(s) saisie(s) à la main (
+          {saisiesUrssafEnDoublon.slice(0, 3).map((m) => m.libelle).join(', ')}
+          {saisiesUrssafEnDoublon.length > 3 ? '…' : ''}) en plus de l’échéancier URSSAF du paramétrage. Supprimez-les dans{' '}
+          <Link href="/rentabilite" className="font-medium underline">Rentabilité</Link> : l’échéancier sera alors repris
+          automatiquement dans le résultat.
+        </div>
+      )}
 
       {sansPrevision && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
@@ -118,16 +135,18 @@ export default function DashboardPage() {
       {/* Bandeau décision */}
       <StatBar
         stats={[
-          { label: vue === 'annee' ? 'Trésorerie fin d’année' : `Trésorerie à fin ${MOIS[moisRef].toLowerCase()}`, value: eur(soldeADate), tone: soldeADate < 0 ? 'negative' : 'neutral' },
+          { label: vue === 'annee' ? 'Trésorerie fin d’année' : `Trésorerie à fin ${nomMoisRef}`, value: eur(soldeADate), tone: soldeADate < 0 ? 'negative' : 'neutral' },
           {
             label: 'Trésorerie à 3 mois',
             value: eur(kpis.tresorerie3Mois),
+            hint: horizonBorne(kpis.horizon3MoisIndex, 3),
             tone: kpis.tresorerie3Mois < 0 ? 'negative' : 'positive',
           },
           {
-            label: 'Résultat prévisionnel',
-            value: eur(kpis.resultatPrevisionnel),
-            tone: kpis.resultatPrevisionnel < 0 ? 'negative' : 'positive',
+            label: vue === 'annee' ? 'Résultat prévisionnel' : `Résultat à fin ${nomMoisRef}`,
+            value: eur(resultatRef),
+            hint: vue === 'annee' ? undefined : `projection fin d’année : ${eur(kpis.resultatPrevisionnel)}`,
+            tone: resultatRef < 0 ? 'negative' : 'positive',
           },
           { label: 'Créances clients', value: eur(kpis.creancesClients), hint: 'facturé non encaissé', tone: 'warning' },
         ]}
@@ -142,7 +161,7 @@ export default function DashboardPage() {
       </div>
 
       <Section title="Trésorerie et rentabilité sur 12 mois">
-        <TresorerieRentabiliteChart data={chartData} />
+        <TresorerieRentabiliteChart data={chartData} moisRepere={vue === 'annee' ? undefined : MOIS_COURT[moisRef]} />
       </Section>
 
       {/* Rappel des actions à mener */}
@@ -209,37 +228,38 @@ export default function DashboardPage() {
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <KpiCard
             label="Chiffre d’affaires"
-            value={eur(pnl.annuel.caHt)}
-            hint={`${pct(kpis.tauxAtteinteObjectifCa)} de l’objectif`}
-            info="Le total de ce que vous facturez sur l’année, hors TVA. C’est ce que l’entreprise vend, pas ce qu’elle gagne."
+            value={eur(gestion.caHt)}
+            hint={`${aFin} · ${pct(entrees.parametrage.objectifCaAnnuel ? gestion.caHt / entrees.parametrage.objectifCaAnnuel : 0)} de l’objectif annuel`}
+            info="Ce que vous facturez, hors TVA, de janvier à la date affichée. C’est ce que l’entreprise vend, pas ce qu’elle gagne."
           />
           <KpiCard
             label="Marge brute"
-            value={eur(kpis.margeBrute)}
-            hint={`Taux de marque ${pct(kpis.tauxMarque)}`}
+            value={eur(gestion.margeBrute)}
+            hint={`${aFin} · taux de marque ${pct(gestion.tauxMarqueBrute)}`}
             info="Ce qui reste du chiffre d’affaires une fois payés vos achats directs. C’est l’argent réellement disponible pour couvrir vos charges et vous payer."
             calcul={{
               formule: 'Marge brute = CA HT − Achats directs',
               lignes: [
-                { label: 'Chiffre d’affaires HT', valeur: eur(pnl.annuel.caHt) },
-                { label: '− Achats directs', valeur: eur(pnl.annuel.achatsMarchandisesMp) },
-                { label: '= Marge brute', valeur: eur(kpis.margeBrute) },
+                { label: 'Chiffre d’affaires HT', valeur: eur(gestion.caHt) },
+                { label: '− Achats directs', valeur: eur(gestion.achatsMarchandisesMp) },
+                { label: '= Marge brute', valeur: eur(gestion.margeBrute) },
               ],
             }}
           />
           <KpiCard
             label="EBE"
-            value={eur(kpis.excedentBrutExploitation)}
-            tone={kpis.excedentBrutExploitation < 0 ? 'negative' : 'positive'}
+            value={eur(gestion.ebe)}
+            hint={aFin}
+            tone={gestion.ebe < 0 ? 'negative' : 'positive'}
             info="L’argent que votre activité dégage vraiment, avant impôts et financements. S’il est négatif, l’activité ne couvre pas ses charges courantes."
             calcul={{
               formule: 'EBE = Marge brute − charges externes − salaires − impôts',
               lignes: [
-                { label: 'Marge brute', valeur: eur(kpis.margeBrute) },
-                { label: '− Charges externes', valeur: eur(pnl.annuel.autresAchatsChargesExternes) },
-                { label: '− Salaires et charges', valeur: eur(pnl.annuel.salairesEtCharges) },
-                { label: '− Impôts et taxes', valeur: eur(pnl.annuel.impotsEtTaxes) },
-                { label: '= EBE', valeur: eur(kpis.excedentBrutExploitation) },
+                { label: 'Marge brute', valeur: eur(gestion.margeBrute) },
+                { label: '− Charges externes', valeur: eur(gestion.autresAchatsChargesExternes) },
+                { label: '− Salaires et charges', valeur: eur(gestion.salairesEtCharges) },
+                { label: '− Impôts et taxes', valeur: eur(gestion.impotsEtTaxes) },
+                { label: '= EBE', valeur: eur(gestion.ebe) },
               ],
             }}
           />
@@ -270,27 +290,28 @@ export default function DashboardPage() {
           <KpiCard
             label="Trésorerie à 3 mois"
             value={eur(kpis.tresorerie3Mois)}
-            hint="projection"
+            hint={horizonBorne(kpis.horizon3MoisIndex, 3)}
             tone={kpis.tresorerie3Mois < 0 ? 'negative' : 'positive'}
-            info="Le solde de trésorerie prévu dans 3 mois, si tout se passe comme prévu. S’il est négatif, un trou de caisse se prépare."
+            info="Le solde de trésorerie prévu dans 3 mois à partir du mois en cours, si tout se passe comme prévu. S’il est négatif, un trou de caisse se prépare."
           />
           <KpiCard
             label="Trésorerie à 6 mois"
             value={eur(kpis.tresorerie6Mois)}
-            hint="projection"
+            hint={horizonBorne(kpis.horizon6MoisIndex, 6)}
             tone={kpis.tresorerie6Mois < 0 ? 'negative' : 'positive'}
-            info="Le solde de trésorerie prévu dans 6 mois. Utile pour anticiper les périodes creuses et les grosses échéances (TVA, URSSAF)."
+            info="Le solde de trésorerie prévu dans 6 mois à partir du mois en cours. Utile pour anticiper les périodes creuses et les grosses échéances (TVA, URSSAF)."
           />
           <KpiCard
             label="Capacité de rémunération"
             value={eur(kpis.capaciteRemunerationMensuelle)}
-            hint="par mois"
+            hint="par mois, charges sociales comprises"
             tone={kpis.capaciteRemunerationMensuelle < 0 ? 'negative' : 'neutral'}
-            info="Ce que vous pouvez raisonnablement vous verser chaque mois sans mettre la trésorerie en danger, d’après le cash généré par l’activité."
+            info="Ce que l’activité peut consacrer chaque mois à votre rémunération, charges sociales comprises, sans puiser dans la trésorerie. Ce qui vous est déjà versé dans le résultat est réintégré, pour ne pas le compter deux fois."
             calcul={{
-              formule: 'Capacité = Cash généré sur l’année ÷ 12',
+              formule: 'Capacité = (Cash généré + coût du dirigeant déjà déduit) ÷ 12',
               lignes: [
                 { label: 'Cash généré (CAF annuelle)', valeur: eur(kpis.cashflowGenere) },
+                { label: '+ Rémunération et charges du dirigeant déjà déduites', valeur: eur(coutDirigeant) },
                 { label: '÷ 12 mois', valeur: '' },
                 { label: '= Capacité mensuelle', valeur: eur(kpis.capaciteRemunerationMensuelle) },
               ],
