@@ -98,7 +98,8 @@ export interface EntreesDepuisBalance {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Catégories de charges (classe 6), pour figer et cumuler mois par mois. */
-const CATEGORIES: (keyof LignePnlMensuelle)[] = [
+/** Lignes agrégées du compte de résultat (hors ventilations optionnelles « dont… »). */
+const CATEGORIES: Exclude<keyof LignePnlMensuelle, `dont${string}`>[] = [
   'caHt', 'achatsMarchandisesMp', 'autresAchatsChargesExternes', 'salairesEtCharges',
   'impotsEtTaxes', 'chargesFinancieres', 'chargesExceptionnelles', 'amortissements',
 ];

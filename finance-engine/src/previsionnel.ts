@@ -5,6 +5,7 @@
  * Ils se superposent aux entrées de base pour projeter la trésorerie et le résultat.
  */
 import type { EntreesMoteur, LignePnlMensuelle, LigneCashMensuelle } from './types.ts';
+import { projeterFiscalite } from './profil-fiscal.ts';
 
 export type TypePrevisionnel = 'facture_a_venir' | 'charge_prevue' | 'investissement' | 'mouvement_bancaire';
 
@@ -12,8 +13,35 @@ export type CategorieCharge =
   | 'achatsMarchandisesMp'
   | 'autresAchatsChargesExternes'
   | 'salairesEtCharges'
+  | 'remunerationDirigeant'
   | 'impotsEtTaxes'
   | 'chargesFinancieres';
+
+/** Ligne du compte de résultat alimentée par une catégorie de saisie. */
+export function categoriePnl(
+  cat: CategorieCharge,
+): Exclude<CategorieCharge, 'remunerationDirigeant'> {
+  // La rémunération du dirigeant reste dans « Salaires et charges », suivie à part.
+  return cat === 'remunerationDirigeant' ? 'salairesEtCharges' : cat;
+}
+
+/** Catégories jamais soumises à TVA (salaires, rémunération, cotisations, impôts et taxes). */
+export const CATEGORIES_SANS_TVA: ReadonlySet<CategorieCharge> = new Set<CategorieCharge>([
+  'salairesEtCharges',
+  'remunerationDirigeant',
+  'impotsEtTaxes',
+]);
+
+/** Libellés qui désignent des cotisations sociales (URSSAF, caisses de retraite des libéraux). */
+const MOTIF_CHARGES_SOCIALES = /urssaf|cotisations?\s+(sociales|urssaf)|carpimko|cipav|carmf|cavec|carcdsf/i;
+
+/**
+ * Charges saisies à la main qui ressemblent à des cotisations URSSAF. Si l'échéancier URSSAF
+ * du paramétrage est aussi rempli, elles feraient double compte.
+ */
+export function saisiesChargesSocialesManuelles(mouvements: MouvementPrevisionnel[]): MouvementPrevisionnel[] {
+  return mouvements.filter((mv) => mv.type === 'charge_prevue' && MOTIF_CHARGES_SOCIALES.test(mv.libelle));
+}
 
 export interface MouvementPrevisionnel {
   id: string;
@@ -75,18 +103,26 @@ export function fusionnerPrevisionnels(
         break;
       }
       case 'charge_prevue': {
-        const cat = mv.categorie ?? 'autresAchatsChargesExternes';
+        const catSaisie = mv.categorie ?? 'autresAchatsChargesExternes';
+        const cat = categoriePnl(catSaisie);
+        const estRemuneration = catSaisie === 'remunerationDirigeant';
+        // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt, même si un taux a été saisi.
+        const decaissement = CATEGORIES_SANS_TVA.has(catSaisie) ? mv.montantHt : ttc;
         const dec = decalageMois(mv.delaiPaiementJours);
-        if (mv.estFixe && i > moisClotureIndex) {
-          chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: mv.montantHt });
+        // La rémunération du dirigeant a sa propre ligne « Rémunération à venir » : pas dans les charges fixes.
+        const compteCommeFixe = !!mv.estFixe && !estRemuneration;
+        if (compteCommeFixe && i > moisClotureIndex) {
+          chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: mv.montantHt, origine: 'saisie' });
         }
         // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre.
         const moisApplication = mv.estFixe ? Array.from({ length: 12 - i }, (_, k) => i + k) : [i];
         for (const m of moisApplication) {
           if (m <= moisClotureIndex) continue;
           pnl[m][cat] += mv.montantHt;
+          if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + mv.montantHt;
+          if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + mv.montantHt;
           const p = m + dec;
-          if (p >= 0 && p <= 11) cash[p].decaissements += ttc;
+          if (p >= 0 && p <= 11) cash[p].decaissements += decaissement;
         }
         break;
       }
@@ -117,9 +153,41 @@ export function appliquerCoutDirigeantIS(entrees: EntreesMoteur, moisClotureInde
   const remu = entrees.parametrage.objectifRemunerationMensuelle || 0;
   if (!p || p.regimeFiscal !== 'REEL_IS' || remu <= 0) return entrees;
   const taux = p.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
-  const cout = remu + remu * taux; // rémunération + charges sociales patronales/personnelles
+  const charges = remu * taux;
+  const cout = remu + charges; // rémunération + charges sociales patronales/personnelles
   const pnl = entrees.pnl.map((m, i) =>
-    i > moisClotureIndex ? { ...m, salairesEtCharges: m.salairesEtCharges + cout } : m,
+    i > moisClotureIndex
+      ? {
+          ...m,
+          salairesEtCharges: m.salairesEtCharges + cout,
+          dontRemunerationDirigeant: (m.dontRemunerationDirigeant ?? 0) + remu,
+          dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + charges,
+        }
+      : m,
   );
+  return { ...entrees, pnl };
+}
+
+/**
+ * Pour un dossier à l'IR ou en micro : reporte dans le résultat (« Salaires et charges ») les
+ * cotisations URSSAF projetées par le paramétrage (échéancier saisi, taux sur la rémunération ou
+ * taux micro sur le CA). Sans cela, elles n'apparaissaient que dans la trésorerie.
+ * À l'IS, elles sont déjà reprises par `appliquerCoutDirigeantIS`. Seuls les mois non clôturés
+ * sont concernés (les mois réalisés contiennent déjà les vraies cotisations). La trésorerie
+ * n'est pas touchée : le paiement est déjà superposé par la fiscalité projetée.
+ */
+export function appliquerChargesSocialesExploitant(entrees: EntreesMoteur, moisClotureIndex = -1): EntreesMoteur {
+  const p = entrees.profilFiscal;
+  if (!p || (p.regimeFiscal !== 'REEL_IR' && p.regimeFiscal !== 'MICRO')) return entrees;
+  const proj = projeterFiscalite(entrees, p);
+  const pnl = entrees.pnl.map((m, i) => {
+    const urssaf = proj.parMois[i].urssaf;
+    if (i <= moisClotureIndex || urssaf <= 0) return m;
+    return {
+      ...m,
+      salairesEtCharges: m.salairesEtCharges + urssaf,
+      dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + urssaf,
+    };
+  });
   return { ...entrees, pnl };
 }

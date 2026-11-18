@@ -33,13 +33,17 @@ import { calculerKpis } from './kpi.ts';
 import { calculerCashDisponible } from './cash-disponible.ts';
 import { evaluerAlertes } from './alerts.ts';
 
-/** Calcule tout le tableau de bord d'un dossier en une passe. */
-export function calculerTableauDeBord(entrees: EntreesMoteur, moisClotureIndex = -1) {
+/**
+ * Calcule tout le tableau de bord d'un dossier en une passe.
+ * @param moisCourant Mois en cours (0-11) : point de départ des horizons 3 / 6 / 12 mois et du
+ *   cash disponible. Non précisé : horizons depuis janvier, cash disponible au mois du calendrier.
+ */
+export function calculerTableauDeBord(entrees: EntreesMoteur, moisClotureIndex = -1, moisCourant?: number) {
   return {
     pnl: calculerPnl(entrees.pnl),
     tresorerie: calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, moisDuSolde(entrees.parametrage.dateSoldeInitial)),
-    kpis: calculerKpis(entrees),
-    cashDisponible: calculerCashDisponible(entrees),
+    kpis: calculerKpis(entrees, moisCourant ?? -1),
+    cashDisponible: calculerCashDisponible(entrees, moisCourant),
     alertes: evaluerAlertes(entrees, moisClotureIndex),
   };
 }

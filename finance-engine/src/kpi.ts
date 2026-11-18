@@ -4,14 +4,18 @@
 import type { EntreesMoteur } from './types.ts';
 import { calculerPnl } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
+import { capaciteRemunerationAnnuelle } from './remuneration.ts';
 
 export interface Kpis {
-  /** 1. Cash disponible à date (solde de fin du mois écoulé, approché par le solde initial en début d'exercice). */
+  /** 1. Cash disponible à date : solde de fin du mois en cours (ou du dernier mois actif si non précisé). */
   tresorerieDisponible: number;
-  /** 2. Projection du solde à 3 / 6 / 12 mois. */
+  /** 2. Projection du solde à 3 / 6 / 12 mois, comptés à partir du mois en cours (bornés à décembre). */
   tresorerie3Mois: number;
   tresorerie6Mois: number;
   tresorerie12Mois: number;
+  /** Mois (0-11) réellement retenus pour les horizons 3 et 6 mois (décembre si l'exercice se termine avant). */
+  horizon3MoisIndex: number;
+  horizon6MoisIndex: number;
   /** 3. Marge brute et taux de marque. */
   margeBrute: number;
   tauxMarque: number;
@@ -19,7 +23,10 @@ export interface Kpis {
   resultatPrevisionnel: number;
   /** 5. Seuil de rentabilité = charges fixes / taux de marge sur coûts variables. */
   seuilRentabilite: number;
-  /** 6. Capacité de rémunération : cash annuel généré rapporté au mois. */
+  /**
+   * 6. Capacité de rémunération : ce que l'activité peut consacrer chaque mois au dirigeant
+   * (rémunération + charges sociales), une fois toutes les autres charges payées.
+   */
   capaciteRemunerationMensuelle: number;
   /** 7. Créances clients (factures émises non encaissées). */
   creancesClients: number;
@@ -33,22 +40,22 @@ export interface Kpis {
   tauxAtteinteObjectifCa: number;
 }
 
-/** Horizon = solde de fin du n-ième mois (1-indexé), borné à 12. */
-function soldeAHorizon(soldesFin: number[], nbMois: number): number {
-  const idx = Math.min(nbMois, soldesFin.length) - 1;
-  return soldesFin[idx] ?? 0;
-}
-
-export function calculerKpis(entrees: EntreesMoteur): Kpis {
+/**
+ * @param moisCourant Mois en cours (0-11). Les horizons 3 / 6 / 12 mois partent de la fin de ce mois.
+ *   -1 (défaut) = début d'exercice : 3 mois = fin mars (comportement historique).
+ */
+export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1): Kpis {
   const { parametrage: p } = entrees;
   const pnl = calculerPnl(entrees.pnl);
   const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
   const soldesFin = treso.parMois.map((m) => m.soldeFin);
+  const depart = moisCourant >= 0 && moisCourant <= 11 ? moisCourant : -1;
+  const horizon = (nbMois: number) => Math.min(depart + nbMois, soldesFin.length - 1);
 
   const tmcv = pnl.annuel.tauxMarqueBrute;
   const seuilRentabilite = tmcv === 0 ? 0 : pnl.annuel.chargesFixesTotales / tmcv;
 
-  const tresorerieDisponible = treso.soldeADate;
+  const tresorerieDisponible = depart >= 0 ? soldesFin[depart] : treso.soldeADate;
   const moisTresorerieAvance =
     treso.decaissementMensuelMoyen === 0
       ? 0
@@ -56,14 +63,16 @@ export function calculerKpis(entrees: EntreesMoteur): Kpis {
 
   return {
     tresorerieDisponible,
-    tresorerie3Mois: soldeAHorizon(soldesFin, 3),
-    tresorerie6Mois: soldeAHorizon(soldesFin, 6),
-    tresorerie12Mois: soldeAHorizon(soldesFin, 12),
+    tresorerie3Mois: soldesFin[horizon(3)] ?? 0,
+    tresorerie6Mois: soldesFin[horizon(6)] ?? 0,
+    tresorerie12Mois: soldesFin[horizon(12)] ?? 0,
+    horizon3MoisIndex: horizon(3),
+    horizon6MoisIndex: horizon(6),
     margeBrute: pnl.annuel.margeBrute,
     tauxMarque: tmcv,
     resultatPrevisionnel: pnl.annuel.resultatNet,
     seuilRentabilite,
-    capaciteRemunerationMensuelle: pnl.annuel.caf / 12,
+    capaciteRemunerationMensuelle: capaciteRemunerationAnnuelle(entrees) / 12,
     creancesClients: entrees.creancesClients ?? 0,
     excedentBrutExploitation: pnl.annuel.ebe,
     cashflowGenere: pnl.annuel.caf,

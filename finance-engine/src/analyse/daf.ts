@@ -5,7 +5,7 @@
  */
 import type { EntreesMoteur } from '../types.ts';
 import { MOIS } from '../types.ts';
-import { calculerPnl } from '../pnl.ts';
+import { calculerPnl, chargesFixesAnnuelles } from '../pnl.ts';
 import { calculerTresorerie, moisDuSolde } from '../cashflow.ts';
 import { calculerKpis } from '../kpi.ts';
 
@@ -95,9 +95,10 @@ export function analyserCommeDaf(entrees: EntreesMoteur): AnalyseDaf {
   }
 
   // --- Charges fixes ---
-  if (ca > 0 && pnl.annuel.chargesFixesTotales / ca > p.seuilChargesFixesPctCa) {
+  const chargesFixes = chargesFixesAnnuelles(entrees).montant;
+  if (ca > 0 && chargesFixes / ca > p.seuilChargesFixesPctCa) {
     vigilance.push(
-      `Les charges de structure pèsent ${pct(pnl.annuel.chargesFixesTotales / ca)} du CA, au-dessus de votre seuil de ${pct(p.seuilChargesFixesPctCa)}. Le modèle est rigide.`,
+      `Les charges de structure pèsent ${pct(chargesFixes / ca)} du CA, au-dessus de votre seuil de ${pct(p.seuilChargesFixesPctCa)}. Le modèle est rigide.`,
     );
     reco.push(`Passer en revue les charges fixes ligne à ligne : chaque euro économisé tombe directement dans le résultat.`);
   }

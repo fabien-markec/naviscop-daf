@@ -37,6 +37,15 @@ export interface LignePnlMensuelle {
   chargesExceptionnelles: number;
   /** Dotations aux amortissements et provisions (DAP). */
   amortissements: number;
+  /**
+   * Part des charges du mois saisies « fixe » dans Rentabilité (hors rémunération du dirigeant).
+   * Sert au poids des charges fixes : seules les charges réellement fixes comptent. Optionnel.
+   */
+  dontChargesFixes?: number;
+  /** Part de `salairesEtCharges` qui rémunère le dirigeant (saisie ou reprise automatique). Optionnel. */
+  dontRemunerationDirigeant?: number;
+  /** Part de `salairesEtCharges` = charges sociales reprises automatiquement du paramétrage. Optionnel. */
+  dontChargesSocialesAuto?: number;
 }
 
 /** Un mois de flux de trésorerie (en TTC). */
@@ -127,6 +136,8 @@ export interface ChargeFixe {
   libelle: string;
   /** Montant mensuel. */
   montant: number;
+  /** 'saisie' = issue d'une charge saisie « fixe » dans Rentabilité (déjà comptée mois par mois). */
+  origine?: 'saisie';
 }
 
 export interface EntreesMoteur {

@@ -2,7 +2,7 @@
  * Compte de résultat / plan de marges (HT).
  * Validé en parité exacte contre l'Excel NAVISCOP v9 (voir test/parity.test.ts).
  */
-import type { LignePnlMensuelle } from './types.ts';
+import type { EntreesMoteur, LignePnlMensuelle } from './types.ts';
 
 export interface ResultatMensuel {
   caHt: number;
@@ -122,4 +122,22 @@ export function calculerPnl(pnl: LignePnlMensuelle[]): {
   };
 
   return { parMois, resultatCumule, annuel };
+}
+
+/**
+ * Charges réellement fixes sur l'année : charges saisies « fixe » dans Rentabilité (mois par mois)
+ * + charges fixes mensuelles déclarées à la main (× 12). La rémunération du dirigeant, l'URSSAF
+ * et les charges ponctuelles n'en font pas partie.
+ * Si aucune charge n'est déclarée fixe, on retombe sur l'estimation historique (toutes les charges
+ * hors coûts directs) et `declarees` vaut false.
+ */
+export function chargesFixesAnnuelles(entrees: EntreesMoteur): { montant: number; declarees: boolean } {
+  const saisies = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesFixes ?? 0), 0);
+  const declarees =
+    (entrees.chargesFixes ?? [])
+      .filter((c) => c.origine !== 'saisie')
+      .reduce((acc, c) => acc + c.montant, 0) * 12;
+  const total = saisies + declarees;
+  if (total > 0) return { montant: total, declarees: true };
+  return { montant: calculerPnl(entrees.pnl).annuel.chargesFixesTotales, declarees: false };
 }

@@ -40,6 +40,19 @@ export function moisDuSolde(dateSoldeInitial?: string): number {
   return idx >= 0 && idx <= 11 ? idx : 0;
 }
 
+/**
+ * Mois en cours (0-11) d'un exercice calé sur l'année civile, à la date du jour.
+ *  - exercice de l'année en cours : le mois du calendrier ;
+ *  - exercice passé : décembre (l'année est terminée) ;
+ *  - exercice futur : janvier (rien n'a encore commencé) ;
+ *  - exercice non renseigné (0) : le mois du calendrier.
+ */
+export function moisEnCoursExercice(exercice?: number, aujourdhui: Date = new Date()): number {
+  const annee = aujourdhui.getFullYear();
+  if (!exercice || exercice === annee) return aujourdhui.getMonth();
+  return exercice < annee ? 11 : 0;
+}
+
 export function calculerTresorerie(
   soldeInitial: number,
   cash: LigneCashMensuelle[],

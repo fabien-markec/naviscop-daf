@@ -26,9 +26,45 @@ export interface LigneRemuneration {
   effortCaMensuel: number;
 }
 
+/**
+ * Coût du dirigeant déjà déduit dans le résultat : sa rémunération (saisie en catégorie
+ * « Rémunération du dirigeant » ou reprise automatiquement à l'IS) et les charges sociales
+ * reprises automatiquement du paramétrage. En micro, les cotisations sont dues sur le CA quel
+ * que soit le prélèvement : elles ne sont pas réintégrées.
+ */
+export function coutDirigeantDansResultat(entrees: EntreesMoteur): number {
+  const somme = (get: (m: EntreesMoteur['pnl'][number]) => number | undefined) =>
+    entrees.pnl.reduce((acc, m) => acc + (get(m) ?? 0), 0);
+  const remuneration = somme((m) => m.dontRemunerationDirigeant);
+  const chargesSociales =
+    entrees.profilFiscal?.regimeFiscal === 'MICRO' ? 0 : somme((m) => m.dontChargesSocialesAuto);
+  return remuneration + chargesSociales;
+}
+
+/** Taux de charges sociales sur la rémunération du dirigeant (0 en micro : rien de plus à payer). */
+export function tauxChargesDirigeant(entrees: EntreesMoteur): number {
+  const p = entrees.profilFiscal;
+  if (p?.regimeFiscal === 'MICRO') return 0;
+  return p?.chargesSociales.tauxTnsSurRemuneration ?? TAUX_CHARGES_SOCIALES_DEFAUT;
+}
+
+/**
+ * Ce que l'activité peut consacrer au dirigeant sur l'année (rémunération + charges sociales) :
+ * cash généré (CAF) + ce qui lui est déjà versé dans le résultat. Sans cette réintégration, une
+ * rémunération déjà saisie serait comptée deux fois (une fois en charge, une fois comme besoin).
+ */
+export function capaciteRemunerationAnnuelle(entrees: EntreesMoteur): number {
+  return calculerPnl(entrees.pnl).annuel.caf + coutDirigeantDansResultat(entrees);
+}
+
 export interface CapaciteRemuneration {
-  /** Ce que l'activité peut financer en plus, par mois, sans puiser dans la trésorerie (CAF / 12). */
+  /**
+   * Ce que l'activité peut consacrer chaque mois au dirigeant, charges sociales comprises,
+   * sans puiser dans la trésorerie : (CAF + coût du dirigeant déjà dans le résultat) / 12.
+   */
   capaciteActuelleMensuelle: number;
+  /** Part de cette capacité déjà versée au dirigeant dans le résultat (mensuel moyen). */
+  dejaVerseMensuel: number;
   tauxChargesSociales: number;
   tauxMarge: number;
   caActuelAnnuel: number;
@@ -62,7 +98,7 @@ export function calculerCapaciteRemuneration(
   tauxChargesSociales: number = TAUX_CHARGES_SOCIALES_DEFAUT,
 ): CapaciteRemuneration {
   const pnl = calculerPnl(entrees.pnl);
-  const capaciteActuelle = pnl.annuel.caf / 12;
+  const capaciteActuelle = capaciteRemunerationAnnuelle(entrees) / 12;
   const caActuel = pnl.annuel.caHt;
   const tauxMarge = pnl.annuel.tauxMarqueBrute;
 
@@ -72,6 +108,7 @@ export function calculerCapaciteRemuneration(
   const cibles = [souhaitee, souhaitee + 500, souhaitee + 1000, souhaitee + 2000].filter((v) => v > 0);
   return {
     capaciteActuelleMensuelle: Math.round(capaciteActuelle),
+    dejaVerseMensuel: Math.round(coutDirigeantDansResultat(entrees) / 12),
     tauxChargesSociales,
     tauxMarge,
     caActuelAnnuel: Math.round(caActuel),
