@@ -1,0 +1,196 @@
+Transcription automatique (sous-titres Vimeo) - Point naviscope 18/11/26 - Michaël
+Vidéo : ~/Downloads/Point naviscope 18-11-26.mp4 (https://vimeo.com/1247992217/a72975edf8)
+
+[00:02] Hello, j'espère que tu vas bien. On va faire le point sur l'outil pilotage.
+[00:07] Je vais te montrer un petit peu en vidéo ce que j'avais mis sur le document.
+[00:11] J'espère que la vidéo sera assez rapide. Je vais aller droit au but.
+[00:14] Je vais aller sur le dossier, celui-ci, le dossier Zoé Hortelarie,
+[00:20] EI. On va commencer par rentabilité.
+[00:23] Sur la partie rentabilité, ce que j'avais noté, c'est que déjà les soldes qui sont
+[00:28] affichés, par exemple, l'EBE aujourd'hui affiche à 13 000, c'est normalement ce qui
+[00:32] est projeté à la fin de l'année. Je le vois bien puisqu'on est sur la ligne EBE à
+[00:36] 13 000. Le truc, c'est qu'on a saisi des charges prévisionnelles avec
+[00:40] l'entrepreneuse Zoé, comme des impôts et taxes aussi qui vont tomber sur la fin
+[00:44] d'année. Et ce qui se passe, c'est qu'on n'a pas rentré de chiffre d'affaires
+[00:47] prévisionnel, puisqu'elle le rentre au réalisé au mois, par exemple.
+[00:51] Mais au final, l'EBE projeté, il est faussé là. Il est largement diminué.
+[00:57] Ce que je voudrais, effectivement, c'est qu'on affiche plutôt l'EBE ici à la fin du
+[01:01] mois, mais en cumulé, parce que là, je pense que c'est l'EBE du mois en cours.
+[01:06] Sur le mois précédent, je voudrais le cumulé effectivement à la fin du mois en
+[01:10] cours. Là, par exemple, à la fin novembre. Ça, c'est la première chose.
+[01:14] Pareil, je pense pour le résultat net, c'est un petit peu le même système.
+[01:17] Et marge brute, je n'ai pas regardé.
+[01:19] De toute façon, elle n'est pas trop concernée par les achats, mais aussi afficher,
+[01:26] pas les lignes de neuf, mais afficher le montant cumulé de marge jusqu'à
+[01:32] présent.
+[01:35] Jusqu'à fin novembre, du moins à la fin du mois en cours.
+[01:38] Ça, c'était pour la première chose.
+[01:40] Deuxième chose, c'était par rapport aux charges sociales, parce que je vois
+[01:43] qu'elles sont absentes effectivement du
+[01:48] prévisionnel de rentabilité. Elles sont dans le plan de trésorerie, ça, c'est bon,
+[01:53] mais par contre, elles sont absentes de ce point ici, donc on est obligé de saisir
+[01:57] effectivement à la main. Là, c'est les salaires qu'on a saisis, donc on n'a pas
+[02:00] saisi les charges sociales, mais pour le coup, ça vient bien, c'est en charge
+[02:04] évolutive chez elle. Donc ici, ce qu'il faudrait, c'est qu'on ait aussi un
+[02:10] visu
+[02:12] sur les charges sociales. Je vois qu'on est à l'IR.
+[02:16] C'est peut-être pour ça que l'outil, la calculette cette dernière année, elle n'a
+[02:18] peut-être pas fait apparaître les charges sociales dans les charges d'activité,
+[02:21] puisque le calcul sur le résultat BNC, je ne sais pas.
+[02:25] En tout cas, je ne sais pas comment ça a été calculé, mais je n'ai pas regardé si,
+[02:29] par exemple, pour tous les
+[02:31] régimes à l'IS, si les charges sociales font bien partie de la rentabilité et
+[02:36] qu'elles sont saisies automatiquement ici dans les salaires à charge.
+[02:39] Je ne sais pas. En tout cas, il faudrait juste le contrôler et qu'il y ait le
+[02:43] contrôle parce qu'il faut bien qu'on puisse déduire les charges sociales, notamment
+[02:48] à l'IS. Et quand on est à l'IR, je ne sais pas comment le faire apparaître à la
+[02:51] fin, peut-être ici avant le résultat, le pic de fin d'année qui sera déclaré.
+[02:58] Ça, c'était aussi un autre sujet pour le coup.
+[03:00] Mais au niveau trésorerie, ça en fait bien partie, ça, c'est OK.
+[03:04] Également, quand on est sur le détail, on va prendre par exemple les charges
+[03:07] externes. Là, c'est cool, on revoit bien tout ce qui a été saisi en charges fixes,
+[03:11] notamment ici tous les mois. Ça, c'est cool. Et ici, quelques charges ponctuelles.
+[03:18] Ce qu'il faudrait,
+[03:20] je ne sais pas si ça ne va pas alourdir un peu le tableau, mais il faudrait qu'on
+[03:23] ait, en gros, par exemple ici, 12 cases, on a
+[03:29] 70 euros par mois qui sont pré-saisis quand un peu plus bas, on dit qu'ici, une
+[03:34] charge, c'est par exemple 12 mensualités de, je ne sais pas où c'est, charge fixe
+[03:38] là-dedans, assurance prévoyance, c'est 12 mensualités fixes de 70 euros qui
+[03:43] démarrent en janvier. Là, il faudrait qu'on les retrouve ici dans 12 cases
+[03:47] différentes. Pourquoi je dis ça ? Parce que demain, si par exemple, le contrat
+[03:50] augmente, on puisse le modifier à la mano sans aller en bas modifier le montant et
+[03:56] refaire une ligne pour dire que ça redémarre à partir, par exemple, de novembre sur
+[04:01] un nouveau montant.
+[04:03] Au moins, on peut le faire directement ici en live.
+[04:07] Et pareil pour les charges externes, ça serait bien si...
+[04:11] Je suis même en train de me dire, ça, c'est une réflexion personnelle, peut-être
+[04:14] pour après, mais de se dire : « Avec juste peut-être un petit plus ici, par
+[04:19] exemple, qu'on puisse rajouter une ligne avec une nouvelle charge qui limiterait
+[04:22] peut-être... » Ça serait peut-être même mieux, plus intuitif de le faire
+[04:25] directement dans le plan,
+[04:28] si on pense à d'autres charges que faire la saisie manuelle là.
+[04:32] Ça peut être peut-être un plus, je ne sais pas.
+[04:33] Il ne faut pas non plus être narcissique, mais
+[04:36] réflexion à moi-même.
+[04:39] Ça, c'était pour la partie rentabilité.
+[04:42] Si on peut mettre les 12 cases effectivement avec le montant dedans, qu'on puisse
+[04:46] changer à la mano si besoin. Ensuite, ça, c'est bon.
+[04:51] Si on peut également mettre en surveillance, par exemple, une fois le mois avec une
+[04:55] sorte de surveillance assez légère et qu'on puisse voir le mois en cours, là, par
+[05:00] exemple, novembre ici, on devrait peut-être une surveillance verte pâle, un peu
+[05:04] vert clair, je ne sais pas, n'importe quoi, qui nous dit : « Regardez là », pour
+[05:07] voir un petit peu où est-ce qu'on en est.
+[05:10] Ça serait bien, pardon. Corriger le compte de résultat mois par mois.
+[05:15] Je ne sais pas si
+[05:17] ça peut être pertinent de le conserver.
+[05:20] Pour le coup, on n'a pas le détail des charges, alors à moins qu'on le fasse ici.
+[05:25] Ce que j'ai dit tout à l'heure avec la saisie mensuelle, je ne sais pas si ça
+[05:29] serait pertinent. Je n'ai pas regardé. Je vous le ferai regarder, je ne sais pas.
+[05:33] J'ai un peu masqué pour l'instant ça.
+[05:35] Est-ce que ça, on ne pourrait pas l'intégrer là-dedans directement pour éviter de
+[05:39] multiplier les menus ? Je ne sais pas.
+[05:41] Après, il faut voir avec l'IA si ça paraît pertinent.
+[05:45] C'est utile, mais est-ce qu'on ne peut pas le fusionner là-dedans directement
+[05:48] ? Ça, c'est une autre question et nous faire ça ligne par ligne, ça serait aussi
+[05:52] cool.
+[05:55] Et pour cette section-là, ce que je ferais, c'est clairement peut-être utiliser
+[05:59] deux menus, une partie charges et une partie produits qui sont un peu séparées,
+[06:05] où on est d'un côté la liste des charges, de l'autre côté la liste des produits
+[06:08] saisis. Ça pourrait être bien aussi visuellement, on verrait mieux.
+[06:15] Au niveau de la trésorerie, ici, plan de trésorerie, rien à dire, c'est tout très
+[06:19] bon. Juste peut-être ici,
+[06:23] au niveau du mois en cours, on peut peut-être aussi mettre en surveillance,
+[06:25] novembre, par exemple, où est-ce qu'on en est, pour regarder. Ça serait cool.
+[06:31] Et dans le tableau de bord, ce que je vois, c'est
+[06:36] qu'ici, on a
+[06:40] trois possibilités de personnaliser l'affichage des données.
+[06:44] J'ai l'impression qu'il y a un bug aujourd'hui, pour le coup, parce que je constate
+[06:48] que la trésorerie,
+[06:50] ce n'est pas celle du mois. Le résultat prévisionnel, ce n'est pas celui du mois.
+[06:55] Effectivement, ça, c'est le problème de l'affichage, effectivement, que j'ai pu
+[06:58] constater ici.
+[07:00] Ça influe sur les alertes prioritaires qui sont aussi fausses tenant compte de ces
+[07:03] résultats-là, clairement. Là, si on regarde la trésorerie, par exemple, à fin
+[07:08] novembre, on est plutôt à
+[07:11] 26 000. Du coup, moins la fiscalité prélevée, je ne sais pas, peut-être qu'il
+[07:17] faudrait afficher plutôt le solde après la fiscalité, pour le coup, qui permettrait
+[07:22] de voir l'argent sur le compte
+[07:26] réel.
+[07:28] Et ce sera pareil pour le résultat prévisionnel, afficher, par exemple, celui de
+[07:32] novembre. Aujourd'hui, on est à 13 939 en gros de résultat.
+[07:38] On n'est pas, je reviens sur le tableau de bord, à moins 3 000.
+[07:42] Je ne sais pas où il va chercher ces infos.
+[07:44] En gros, mais ça, je pense qu'il peut le corriger assez facilement.
+[07:49] Ensuite, prévision de fin d'année, oui, effectivement.
+[07:53] Là, ici, ça peut être intéressant de regarder comment est-ce qu'il a calculé les 80
+[07:58] % de charges fixes. Ici,
+[08:02] je pense que dans les 80 %, il inclut aussi la rémunération, peut-être les achats
+[08:06] de marchandises, etc.
+[08:09] Là, il faudrait voir comment est-ce qu'il l'a calculé et qu'il prenne finalement en
+[08:12] compte que les charges réellement fixes de l'activité qui sont dites comme fixes
+[08:17] dans l'onglet rentabilité. Ça peut être un point à améliorer.
+[08:21] « L'activité ne dégage pas encore assez pour financer votre rémunération de 2 500. »
+[08:25] Je ne sais pas comment est-ce qu'il l'a calculé, parce que pour le coup, la
+[08:29] personne se sert bien de 2 500 euros par mois, ça passe bien dans la trésorerie.
+[08:33] Ça ne met pas en danger
+[08:35] par rapport aux seuils qui sont prévus dans les paramétrages, je crois, en bas, on
+[08:38] avait dit deux mois de sécurité de trésorerie.
+[08:42] Aujourd'hui, elle peut largement se les financer.
+[08:46] Et enfin, votre activité ne
+[08:52] dégage pas le résultat attendu, donc ça, c'est très bien. Oui, effectivement.
+[08:55] Reprise des résultats aujourd'hui, compte 15 000 revisé, très bien, parfait.
+[08:59] On peut aussi peut-être mettre un mémo avec
+[09:04] le chiffre d'affaires, parce que le chiffre d'affaires atteint en fin d'année est
+[09:07] cohérent avec l'objectif ou pas, qui peut déclencher une alerte, effectivement.
+[09:15] Ensuite, concernant ici, à aujourd'hui, forcément,
+[09:20] on va dire que les graphiques ne sont pas mis à jour pour ce
+[09:26] qui se passe à aujourd'hui, donc à fin novembre.
+[09:28] Et forcément, les indicateurs gestion sont aussi faussés.
+[09:31] Donc, il faudra, je pense, qu'il faudra mettre à jour en fonction de ça.
+[09:38] Concernant le calcul de la capacité de rémunération, ici, du coup, 1 024 par
+[09:44] mois, je ne sais pas comment c'était calculé, mais en tout cas, je pense qu'on peut
+[09:47] affiner le montant ici. Et donc la formule, c'est celle que je mettais dans le
+[09:51] document. En gros, il faudrait faire le solde de trésorerie prévisionnel à la fin
+[09:54] de l'année, plus du coup,
+[09:57] dans lequel, pardon, réintègre la rémunération qui a déjà été versée à
+[10:03] l'entrepreneur. Donc, on va chercher logiquement, je pense que c'est dans
+[10:07] rentabilité où on saisit déjà les salaires, ici, dans salaire, en
+[10:13] gros.
+[10:14] Parce que je ne pense pas que dans le plan de trésorerie, on saisisse la
+[10:18] rémunération. Je pense qu'elle est notée dans les décaissements, donc tout doit
+[10:21] être lié à la rentabilité. Donc voilà, on va juste déduire, effectivement, s'il y a
+[10:25] déjà des salaires d'entrepreneurs qui sont déjà versés.
+[10:29] Et enfin,
+[10:32] à partir de là, ensuite, on va déduire, donc voilà, solde de fin de trésorerie,
+[10:36] solde prévisionnel de trésorerie à la fin de l'année,
+[10:39] dans lequel on réintègre la rémunération de l'entrepreneur déjà saisie, et on
+[10:42] déduit, bien sûr, après le solde minimal de tréso en dessous duquel ne pas
+[10:46] descendre. C'est-à-dire que là, on avait saisi dans paramétrage deux mois de
+[10:50] trésorerie, donc deux mois de décaissement.
+[10:53] Donc voilà, ça, ça se calcule en fonction de ce qui est noté dans
+[10:57] le plan de trésorerie, en moyenne.
+[10:59] Et ça, ça va calculer à la fin, donc la capacité de rémunération de l'entrepreneur.
+[11:07] Et bien sûr, ici, dans
+[11:12] cette partie,
+[11:14] pardon, je vais y arriver.
+[11:17] Ici, dans la capacité de rémunération, il faudrait aussi tenir compte de
+[11:22] l'augmentation éventuellement des charges sociales.
+[11:24] Si on est amené à augmenter cette capacité de rémunération, il faudrait aussi que
+[11:31] l'outil calcule ça automatiquement.
+[11:35] Au niveau du mois de trésorerie balance qui sont ici, aussi, ça, ça permet de faire
+[11:39] le rappel avec objectif qui est noté dans les paramètres pour voir si on est bon
+[11:42] par rapport à l'atteinte de l'objectif.
+[11:46] Et dans le seuil de rentabilité,
+[11:49] ici, le seuil de rentabilité, c'est à atteindre, du coup, pour être rentable.
+[11:54] Juste la petite fin de phrase. Voilà.
+[11:59] Et dernière chose, dans l'import FEC balance, effectivement, j'ai essayé de faire
+[12:03] un import de balance. Il faudrait aussi pouvoir l'importer en format PDF.
+[12:07] Je ne sais pas si ça peut lire le format PDF.
+[12:10] En tout cas, parce qu'il y a pas mal de comptables qui l'ont en PDF.
+[12:12] En tout cas, pas mal de mecs qui l'ont transféré comme ça.
+[12:14] Donc voilà, si on veut faire un import en PDF et que ça permet d'implémenter, je
+[12:19] pourrais tester l'implémentation après dans la rentabilité, ça serait top.
+[12:23] Voilà, tu sais tout. J'espère avoir été suffisamment clair.
+[12:25] Si ce n'est pas le cas, n'hésite pas à revenir vers moi.
+[12:27] En tout cas, l'idée, si tu peux, s'il y a besoin, en tout cas, je suis à ta
+[12:32] disposition. Voilà. Allez, bonne journée.

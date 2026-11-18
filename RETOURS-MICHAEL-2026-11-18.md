@@ -1,0 +1,150 @@
+# Retours Michaël : DAF de poche (18/11/2026)
+
+Source : vidéo de Michaël « Point naviscope 18/11/26 » (12 min 34 s), tournée sur le dossier **Zoé ORTHOLARY EI** (exercice 2026, réel à l'IR) en production (`srv1842768.hstgr.cloud`).
+- Vidéo : `~/Downloads/Point naviscope 18-11-26.mp4` (https://vimeo.com/1247992217/a72975edf8)
+- Transcription horodatée : `feuille-route/RETOURS-MICHAEL-2026-11-18-transcription.txt`
+- Michaël parle d'un **document** où il avait écrit ses remarques et la formule de capacité de rémunération. Ce document n'est pas sur le disque : à récupérer.
+
+Même circuit que la dernière fois : on traite en local (port 3100), puis on déploie en stable sur le VPS de Michaël.
+
+Les chiffres cités viennent des captures de la vidéo (dossier Zoé, mois en cours = novembre).
+
+## État au 18/11/2026
+**Lot 1 fait** sur la branche `fix/retours-michael-nov-lot1` (pas encore déployé). Moteur : 58 tests au vert, dont 10 sur un dossier type Zoé. Vérifié dans le navigateur sur une copie de travail du dossier.
+Pour que le dossier de Zoé tombe juste une fois déployé, deux gestes sont à faire dans l'app (par Michaël ou par nous, avec son accord) :
+1. **Rentabilité → bouton « Supprimer ces saisies »** dans le bandeau orange : il retire les 7 saisies URSSAF manuelles. L'échéancier du paramétrage est alors repris automatiquement dans « Salaires et charges ».
+2. **Saisies manuelles → catégorie « Rémunération du dirigeant »** sur les 9 lignes « Salaire Zoé ». L'alerte de rémunération disparaît alors (capacité ≈ 3 852 €/mois charges comprises, contre 3 625 € visés).
+
+⚠️ **Après le geste 1, le chiffre principal de trésorerie monte fortement** (≈ 40 k€ fin novembre sur la copie de test). L'URSSAF n'est plus retirée que dans le « solde après fiscalité » du plan de trésorerie, comme pour tous les dossiers. Il faut donc trancher le **point 8** (afficher le solde après fiscalité en chiffre principal) avant de déployer, ou en même temps.
+
+---
+
+## Lot 1 : bugs de calcul (à corriger en premier, aucune décision à prendre)
+
+### 1. Tableau de bord, vue « À aujourd'hui » : tout est faux [06:31 → 07:48, 09:15 → 09:35]
+**Ce qu'on voit :** « Situation à fin **Décembre** (dernier mois réalisé) », trésorerie à fin décembre **12 561 €** (c'est le solde initial de janvier), résultat prévisionnel **−3 €**, courbe plate, alertes fausses (« vous gardez 0 % sur chaque euro facturé », échéance fiscale en octobre).
+**Ce que Michaël attend :** la situation à fin **novembre** : trésorerie ≈ 26 748 € (ou 10 952 € après fiscalité), résultat ≈ 13 942 € (résultat cumulé à fin novembre).
+**Cause :** `app/app/page.tsx:32` : la vue « À aujourd'hui » ne lit que `entreesReel` (import FEC/balance et grille de correction). Chez Zoé, tout est en saisies manuelles, donc le réalisé est vide. Aucun mois actif n'est trouvé et la page retombe sur décembre (`page.tsx:36`) avec le solde initial.
+**Correction :** « À aujourd'hui » = plan complet (réalisé + saisies) arrêté à la **fin du mois en cours**. Les KPI, le graphique, les voyants de gestion et les alertes sont calculés sur ce même horizon.
+**Fait.** La trésorerie et le résultat sont pris à fin novembre, avec « projection fin d'année : X € » en dessous. CA, marge et EBE sont cumulés à fin novembre. Le graphique repère le mois en cours. La vue « Personnalisé » s'ouvre sur le mois en cours.
+
+### 2. « Trésorerie à 3 mois / 6 mois » comptées depuis janvier (trouvé en vérifiant le point 1)
+Les 22 108 € « à 3 mois » sont le solde de fin **mars**, et les 32 545 € « à 6 mois » celui de fin **juin**. `finance-engine/src/kpi.ts:37` part toujours de janvier.
+**Correction :** compter 3 et 6 mois à partir du mois en cours (fin février 2027 n'existe pas dans l'exercice : on borne à décembre et on l'indique).
+**Fait.** Même chose pour le « cash à date » et les mois de trésorerie d'avance.
+
+### 3. Alerte « charges fixes 82 % du CA » [07:49 → 08:20]
+**Cause :** `finance-engine/src/pnl.ts:99` : « charges fixes » = **toutes** les charges hors achats, donc aussi la rémunération de Zoé (20 000 €), l'URSSAF (13 930 €) et les charges ponctuelles. 54 907 / 67 200 = 82 %.
+**Correction (demande de Michaël) :** ne compter que les charges marquées **« fixe »** dans Rentabilité (et les postes fixes d'un FEC). Chez Zoé : environ 1 648 €/mois, soit ≈ 29 % du CA.
+**Fait.** Si aucune charge n'est déclarée fixe, on garde l'ancienne estimation.
+Le **seuil de rentabilité** (54 910 €) garde pour l'instant l'ancienne base. Si on n'y met que les charges fixes, il faut traiter les autres charges (rémunération, URSSAF, ponctuelles) comme variables : question pour Michaël (lot 2).
+
+### 4. Alerte « ne dégage pas assez pour financer votre rémunération de 2 500 € » [08:21 → 08:45]
+**Cause :** `finance-engine/src/alerts.ts:131` compare la CAF annuelle (12 290 €, calculée **après** les 20 000 € de salaires déjà versés à Zoé) à 2 500 × 12. La rémunération est donc comptée deux fois.
+**Fait.** Nouvelle catégorie de saisie **« Rémunération du dirigeant »**. Ce qui est déjà versé au dirigeant (rémunération et cotisations reprises automatiquement) est réintégré avant de comparer avec le coût de la rémunération visée, charges comprises. Même calcul pour la carte « Capacité de rémunération » et pour la page du même nom. La formule fondée sur la trésorerie, voulue par Michaël, reste au point 9.
+
+### 5. Charges sociales absentes de la rentabilité [01:40 → 03:00]
+**Ce qu'on voit :** l'échéancier URSSAF est saisi dans Paramétrage (févr. 3 233, mai 3 233, juin 167, juil. 1 699, août → déc. 1 866). Il descend bien dans le plan de trésorerie, mais pas dans le compte de résultat. Du coup, l'URSSAF a été **ressaisie à la main** dans Rentabilité (lignes « URSSAF 02 » à « URSSAF 10 », en impôts et taxes).
+**Cause :** `finance-engine/src/previsionnel.ts:115` (`appliquerCoutDirigeantIS`) n'injecte rémunération et charges sociales dans le résultat que pour un dossier **à l'IS**. À l'IR, rien n'est injecté.
+**Fait.** À l'IR et en micro, l'URSSAF projetée par le paramétrage entre dans « Salaires et charges » (ligne « Charges sociales (URSSAF) · automatique » dans le détail). À l'IS, c'était déjà le cas. Garde-fou : tant qu'il reste des saisies manuelles qui ressemblent à de l'URSSAF, l'échéancier n'est **pas** repris (on n'ajoute pas un deuxième double compte). Un bandeau orange s'affiche (tableau de bord et Rentabilité), avec un bouton pour supprimer ces saisies. Plus de TVA sur les salaires, rémunérations, cotisations et impôts, même si 20 % a été saisi.
+
+> ⚠️ **Effet de bord trouvé sur le dossier de Zoé (à signaler à Michaël) :**
+> - L'URSSAF est aujourd'hui comptée **deux fois** dans la trésorerie : une fois via les saisies manuelles (dans les décaissements), une seconde fois via l'échéancier (colonne « prélèvements fiscaux »). Le « solde après fiscalité » de fin d'année (**7 328 €**) est donc trop bas.
+> - Les saisies URSSAF manuelles ont été faites avec **TVA 20 %** (valeur par défaut du formulaire). Octobre : 5 099 € d'URSSAF sortent à 6 118 € dans le plan. L'URSSAF n'a pas de TVA.
+> - Une fois le point 5 corrigé, il faudra **supprimer les saisies URSSAF manuelles** du dossier. C'est une action sur les données du client : à faire par Michaël, ou par nous avec son accord.
+
+---
+
+## Lot 2 : calculs à revoir avec Michaël (décision à prendre)
+
+### 6. EI à l'IR : faire apparaître le bénéfice qui sera déclaré [02:43 → 02:58]
+Michaël : « quand on est à l'IR, peut-être ici avant le résultat, le [bénéfice] de fin d'année qui sera déclaré ».
+À l'IR, ce que Zoé se verse (« Salaire Zoé », 2 500 €/mois) est un **prélèvement de l'exploitant**, pas une charge déductible. Ses cotisations sociales obligatoires, elles, le sont.
+**Proposition :** pour un dossier à l'IR, une ligne « Bénéfice imposable (avant rémunération de l'exploitant) » au-dessus du résultat net, égale au résultat + la rémunération de l'exploitant.
+**Décision :** valider le libellé et le calcul avec Michaël (c'est lui l'expert du chiffre).
+
+### 7. Rentabilité : cartes en cumul à fin du mois en cours [00:23 → 01:38]
+**Ce qu'on voit :** l'EBE affiché (13 000 €) est le **total annuel projeté**. Or Zoé saisit son CA au réel, mois après mois : il n'y a pas de CA prévu en octobre, novembre et décembre, alors que les charges prévues y sont. L'EBE de fin d'année est donc tiré vers le bas.
+**Demande :** afficher EBE, résultat net et marge brute **cumulés à fin du mois en cours** (fin novembre). Chez Zoé : EBE 14 612 €, résultat 13 942 €.
+**Proposition :** la carte montre le cumul à fin novembre, avec en petit « projection fin d'année : X € ». Code : `app/app/rentabilite/page.tsx:173-176`.
+
+### 8. Tableau de bord : trésorerie avant ou après fiscalité ? [07:05 → 07:26]
+Michaël propose d'afficher plutôt le **solde après fiscalité**, « qui permettrait de voir l'argent réellement sur le compte ».
+**Proposition :** chiffre principal = solde après fiscalité, avec en dessous « 26 748 € en banque avant échéances ». À trancher, et le chiffre ne sera juste qu'une fois le point 5 corrigé.
+
+### 9. Capacité de rémunération : nouvelle formule [09:38 → 11:31]
+**Aujourd'hui :** CAF annuelle ÷ 12 = 1 024 €/mois (`finance-engine/src/kpi.ts:66` et `remuneration.ts:65`).
+**Formule de Michaël :**
+`capacité annuelle = solde de trésorerie prévisionnel à fin d'année + rémunération de l'entrepreneur déjà saisie − solde minimal de trésorerie (mois de sécurité du paramétrage × décaissement mensuel moyen du plan)`
+Il faut aussi que la hausse des **charges sociales** soit calculée automatiquement quand on augmente la rémunération : on divise le supplément par (1 + taux de charges sociales).
+**Exemple chiffré sur Zoé (2 mois de sécurité, décaissement moyen 4 937 €) :**
+- avec le solde **avant** fiscalité : 24 990 + 20 000 − 9 874 = 35 116 €/an, soit ≈ 2 926 €/mois ;
+- avec le solde **après** fiscalité : 7 328 + 20 000 − 9 874 = 17 454 €/an, soit ≈ 1 455 €/mois (et plus une fois le double compte URSSAF retiré).
+
+**Décisions :**
+- solde avant ou après fiscalité ;
+- diviser par 12 ou par le nombre de mois restants ;
+- récupérer le document de Michaël pour caler la formule exacte.
+
+**À ajouter dans l'outil :** une catégorie **« Rémunération du dirigeant »** dans la saisie. Aujourd'hui « Salaire Zoé » est un salaire comme un autre, donc l'outil ne peut pas savoir ce qui revient à l'entrepreneur.
+
+---
+
+## Lot 3 : affichage (rapide, sans risque)
+
+### 10. Surligner le mois en cours [04:51 → 05:10 et 06:15 → 06:30]
+Colonne de novembre en vert pâle dans **Résultat détaillé** (Rentabilité) et dans le **Détail mensuel** du plan de trésorerie.
+
+### 11. Mois de tréso d'avance : rappeler l'objectif [11:35 → 11:45]
+Sous « 5.1 », afficher « objectif : 2 mois (paramétrage) » et colorer selon l'atteinte. Code : `app/app/page.tsx:312-318`.
+
+### 12. Seuil de rentabilité : finir la phrase [11:46 → 11:55]
+« CA à atteindre » devient « CA à atteindre pour être rentable ». Code : `app/app/page.tsx:249`.
+
+### 13. Nouvelle alerte : CA de fin d'année par rapport à l'objectif [08:59 → 09:12]
+Le CA projeté atteint 79,1 % de l'objectif (voyant de gestion), mais aucune alerte ne le dit. On ajoute une alerte orange quand le CA projeté est sous l'objectif.
+
+---
+
+## Lot 4 : refonte de la saisie (Rentabilité)
+
+### 14. Charges fixes : 12 cases modifiables mois par mois [03:04 → 04:46]
+**Ce qu'on voit :** « Assurance prévoyance · fixe · dès Jan · 70 €/mois » tient sur une seule ligne. Si le contrat augmente en novembre, il faut aujourd'hui modifier la saisie en bas et recréer une ligne.
+**Demande :** dans le détail du résultat, chaque charge fixe a ses **12 cases pré-remplies** (70 €), modifiables directement.
+**Technique :** ajouter un montant par mois (optionnel) à chaque saisie, qui remplace le montant de base sur ce mois. Code : `finance-engine/src/previsionnel.ts:84` et `app/app/rentabilite/page.tsx:236-239`.
+**Idée de Michaël, pour plus tard :** un petit « + » dans le tableau pour ajouter une charge directement dans le plan, plutôt que par le formulaire du bas.
+
+### 15. Fusionner « Corriger le compte de résultat mois par mois » dans le tableau [05:10 → 05:52]
+Michaël a masqué cette grille. Il demande si on peut l'intégrer au tableau « Résultat détaillé », ligne par ligne, pour éviter de multiplier les blocs (« il faut voir avec l'IA si ça paraît pertinent »).
+**Avis :** oui. Avec le point 14, chaque cellule du tableau devient modifiable, et la grille par catégorie fait doublon.
+**Décision :** valider avant de la supprimer.
+
+### 16. Saisies manuelles : séparer charges et produits [05:55 → 06:10]
+Deux listes (ou deux onglets) : **Charges** d'un côté, **Produits** de l'autre. Code : `app/app/rentabilite/page.tsx:426`.
+
+---
+
+## Lot 5 : import
+
+### 17. Importer une balance en PDF [11:59 → 12:22]
+Beaucoup de comptables envoient la balance en PDF. Aujourd'hui l'import n'accepte que `.txt`, `.csv` et `.tsv` (`app/app/import/page.tsx:168`).
+**Technique :** lire le texte du PDF dans le navigateur, puis reconnaître les lignes compte / libellé / débit / crédit. La mise en page change d'un logiciel à l'autre (Pennylane, EBP, Sage…).
+**Il faut :** 2 ou 3 **balances PDF réelles** de Michaël pour caler la lecture.
+
+---
+
+## Ordre proposé
+1. **Lot 1** (bugs 1 à 5) : aucune décision bloquante, c'est là que Michaël voit des chiffres faux.
+2. **Lot 3** (affichage) : rapide.
+3. **Lot 2** : dès que Michaël a tranché les décisions des points 6 à 9.
+4. **Lot 4** : la plus grosse refonte (modèle de données des saisies).
+5. **Lot 5** : dès réception des PDF.
+
+## À demander à Michaël
+- [ ] Son document (formule de capacité de rémunération).
+- [ ] Capacité de rémunération : solde avant ou après fiscalité, ÷ 12 ou mois restants.
+- [ ] Ligne « bénéfice imposable » pour les EI à l'IR (libellé, calcul).
+- [ ] Tableau de bord : trésorerie après fiscalité en chiffre principal ?
+- [ ] Feu vert pour fusionner la grille de correction dans le tableau.
+- [ ] 2 ou 3 balances PDF.
+- [ ] Dossier Zoé : suppression des saisies URSSAF manuelles (double compte, TVA 20 % à tort).
