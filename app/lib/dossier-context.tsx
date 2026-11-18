@@ -189,6 +189,9 @@ const DossierContext = createContext<DossierContextValue | null>(null);
 export function DossierProvider({ children }: { children: React.ReactNode }) {
   const [ws, setWs] = useState<Workspace>(defautWorkspace);
   const [chargement, setChargement] = useState<boolean>(supabaseConfigured);
+  // Mode démo : tant que le localStorage n'a pas été relu, on n'y écrit rien (sinon le
+  // workspace par défaut écrase les dossiers enregistrés si la page plante au 1er rendu).
+  const [restaure, setRestaure] = useState(false);
   const [vuePeriode, setVuePeriode] = useState<VuePeriode>('aujourdhui');
   const [moisPerso, setMoisPerso] = useState<number | null>(null);
 
@@ -227,17 +230,18 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* ignore */
     }
+    setRestaure(true);
   }, []);
 
   // --- Mode démo : persistance localStorage ---
   useEffect(() => {
-    if (supabaseConfigured) return;
+    if (supabaseConfigured || !restaure) return;
     try {
       window.localStorage.setItem(CLE_STORAGE, JSON.stringify(ws));
     } catch {
       /* ignore */
     }
-  }, [ws]);
+  }, [ws, restaure]);
 
   const majActif = (fn: (d: DossierEntry) => DossierEntry) =>
     setWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (d.id === s.actifId ? fn(d) : d)) }));
