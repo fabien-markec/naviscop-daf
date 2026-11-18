@@ -243,39 +243,64 @@ export default function RentabilitePage() {
       </Section>
 
       {/* Compte de résultat détaillé — mois en colonnes, postes en lignes */}
-      <Section title="Résultat détaillé (mensuel)">
-        <p className="mb-3 text-xs text-slate-700">Cliquez sur une ligne de charge pour voir le détail des postes qui la composent.</p>
+      <Section
+        title="Résultat détaillé"
+        action={<span className="text-[11px] text-slate-500">En euros HT · cliquez sur une charge pour voir son détail</span>}
+      >
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums">
             <thead>
-              <tr className="border-b border-navy/10 text-[11px] uppercase tracking-wide text-slate-700">
-                <th className="sticky left-0 z-10 bg-white py-2 pr-3 text-left font-semibold">Poste</th>
+              <tr className="text-[10.5px] uppercase tracking-[0.07em] text-slate-500">
+                <th className="pb-2.5 pl-1 pr-4 pt-2 text-left font-semibold max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white">Poste</th>
                 {MOIS_COURT.map((m, i) => (
-                  <th key={m} className={`px-2 py-2 text-right font-semibold ${!finAnnee && i === moisRef ? 'text-brand' : ''}`}>{m}</th>
+                  <th
+                    key={m}
+                    className={`px-1.5 pb-2.5 pt-2 text-right font-semibold ${!finAnnee && i === moisRef ? 'text-brand' : !finAnnee && i > moisRef ? 'text-slate-400' : ''}`}
+                  >
+                    {m}
+                  </th>
                 ))}
                 {!finAnnee && (
-                  <th className="whitespace-nowrap bg-brand/[0.06] px-2 py-2 text-right font-semibold text-brand">À fin {MOIS_COURT[moisRef]}</th>
+                  <th className="whitespace-nowrap rounded-t-xl bg-brand/[0.07] px-2.5 pb-2.5 pt-2 text-right font-semibold text-brand">À fin {MOIS_COURT[moisRef]}</th>
                 )}
-                <th className="px-2 py-2 text-right font-semibold text-navy">Année</th>
+                <th className="pb-2.5 pl-3 pr-1 pt-2 text-right font-semibold text-navy">Année</th>
               </tr>
             </thead>
             <tbody>
-              {lignes.map((l) => {
+              {lignes.map((l, idx) => {
                 const cliquable = l.kind === 'charge' && !!l.cat;
                 const ouvert = cliquable && catOuverte === l.cat;
-                // Ligne cumulée : plus discrète, en italique, juste sous le solde qu'elle cumule.
+                // Ligne cumulée : petite ligne rattachée au sous-total juste au-dessus.
                 const estCumul = l.kind === 'cumul';
+                const suiviDUnCumul = lignes[idx + 1]?.kind === 'cumul';
+                const derniere = idx === lignes.length - 1;
+                // Un seul trait, au-dessus des sous-totaux (marge, EBE, résultat) : lecture « relevé », pas grille.
+                const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : '';
+                const vertical = estCumul ? 'pb-2.5 pt-0' : l.fort ? `pt-2.5 ${suiviDUnCumul ? 'pb-0.5' : 'pb-2.5'}` : suiviDUnCumul ? 'pb-0.5 pt-2' : 'py-2';
+                const couleur = (v: number) =>
+                  v < 0 ? 'text-rose-600' : estCumul ? 'text-slate-400' : l.fort ? 'text-navy' : l.kind === 'charge' ? 'text-slate-600' : 'text-slate-800';
+                // Montant sans « € » (rappelé en en-tête) ; un poste vide s'efface.
+                const montant = (v: number) =>
+                  v === 0 && (l.kind === 'charge' || l.kind === 'produit') ? (
+                    <span className="text-slate-300">–</span>
+                  ) : (
+                    Math.round(v).toLocaleString('fr-FR').replace('-', '−')
+                  );
+                const tailleCumul = estCumul ? 'text-[11px]' : '';
                 return (
                   <Fragment key={l.key}>
                     <tr
-                      className={`border-b border-navy/[0.05] ${l.fort ? 'bg-slate-50 font-semibold' : ''} ${estCumul ? 'text-[12px] italic' : ''} ${cliquable ? 'cursor-pointer hover:bg-white/60' : ''}`}
+                      className={`${cliquable ? 'group cursor-pointer' : ''}`}
                       onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as keyof LignePnlMensuelle)) : undefined}
                     >
-                      <td className={`sticky left-0 z-10 py-2 pr-3 text-left ${l.fort ? 'bg-slate-50 text-navy' : estCumul ? 'bg-white pl-4 text-slate-500' : 'bg-white text-slate-800'}`}>
-                        <span className="inline-flex items-center gap-1.5">
-                          {cliquable && <ChevronRight className={`h-3.5 w-3.5 text-slate-600 transition-transform ${ouvert ? 'rotate-90' : ''}`} />}
-                          {l.kind === 'charge' && <span className="text-slate-600">−</span>}
-                          {l.label}
+                      <td
+                        className={`${trait} ${vertical} whitespace-nowrap pr-4 text-left max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white ${
+                          estCumul ? 'pl-5 text-[11px] text-slate-400' : l.fort ? 'pl-1 font-semibold text-navy' : l.kind === 'charge' ? 'pl-1 text-slate-600 group-hover:text-navy' : 'pl-1 font-medium text-slate-800'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          {cliquable && <ChevronRight className={`h-3 w-3 text-slate-400 transition-transform group-hover:text-brand ${ouvert ? 'rotate-90 text-brand' : ''}`} />}
+                          {estCumul ? 'cumulé' : l.label}
                         </span>
                       </td>
                       {Array.from({ length: 12 }, (_, i) => {
@@ -283,21 +308,27 @@ export default function RentabilitePage() {
                         // Mois après le mois de référence : encore à venir, en plus clair.
                         const aVenir = !finAnnee && i > moisRef;
                         return (
-                          <td key={i} className={`px-2 py-2 text-right tabular-nums ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : l.fort ? 'text-navy' : estCumul ? 'text-slate-500' : 'text-slate-700'}`}>
-                            {v !== 0 || l.kind === 'solde' || estCumul ? eur(v) : '—'}
+                          <td key={i} className={`${trait} ${vertical} ${tailleCumul} px-1.5 text-right ${aVenir ? 'opacity-50' : ''} ${l.fort ? 'font-semibold' : ''} ${couleur(v)}`}>
+                            {montant(v)}
                           </td>
                         );
                       })}
                       {!finAnnee && (
-                        <td className={`bg-brand/[0.06] px-2 py-2 text-right font-semibold tabular-nums ${cumulLigne(l, moisRef) < 0 ? 'text-rose-600' : 'text-brand'}`}>
-                          {eur(cumulLigne(l, moisRef))}
+                        <td
+                          className={`${trait} ${vertical} ${tailleCumul} bg-brand/[0.07] px-2.5 text-right ${derniere ? 'rounded-b-xl' : ''} ${
+                            estCumul ? '' : 'font-semibold'
+                          } ${cumulLigne(l, moisRef) < 0 ? 'text-rose-600' : estCumul ? 'text-brand/60' : 'text-brand'}`}
+                        >
+                          {montant(cumulLigne(l, moisRef))}
                         </td>
                       )}
-                      <td className={`px-2 py-2 text-right font-semibold tabular-nums ${totalLigne(l) < 0 ? 'text-rose-600' : 'text-navy'}`}>{eur(totalLigne(l))}</td>
+                      <td className={`${trait} ${vertical} ${tailleCumul} pl-3 pr-1 text-right ${estCumul ? '' : 'font-semibold'} ${totalLigne(l) < 0 ? 'text-rose-600' : estCumul ? 'text-slate-400' : 'text-navy'}`}>
+                        {montant(totalLigne(l))}
+                      </td>
                     </tr>
                     {ouvert && (
                       <tr>
-                        <td colSpan={nbColonnes} className="bg-slate-50 px-3 py-2">
+                        <td colSpan={nbColonnes} className="px-1 pb-3 pt-1">
                           {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) ? (
                             <p className="text-xs text-slate-700">Aucun détail pour cette catégorie (importez un FEC ou ajoutez une charge en saisie manuelle).</p>
                           ) : (
