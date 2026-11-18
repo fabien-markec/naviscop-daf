@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Trash2, Upload } from 'lucide-react';
 import {
   MOIS,
@@ -47,9 +47,71 @@ interface LigneSIG {
   key: string;
   label: string;
   kind: KindSIG;
-  cat?: keyof LignePnlMensuelle; // pour les charges : catégorie détaillable
+  /** Champ du compte de résultat : modifiable dans le tableau (CA, charges), détaillable pour les charges. */
+  cat?: keyof LignePnlMensuelle;
   val: (i: number) => number;
   fort?: boolean;
+}
+
+/**
+ * Montant modifiable en place dans le tableau : s'affiche comme du texte, devient un champ
+ * au clic ou à la tabulation. Entrée ou sortie du champ valide, Échap annule.
+ */
+function CelluleSaisie({ valeur, onValider, titre, children }: { valeur: number; onValider: (v: number) => void; titre: string; children: React.ReactNode }) {
+  const [texte, setTexte] = useState<string | null>(null);
+  const annule = useRef(false);
+  const ouvrir = () => {
+    annule.current = false;
+    setTexte(String(Math.round(valeur * 100) / 100).replace('.', ','));
+  };
+  const valider = () => {
+    if (texte === null) return;
+    setTexte(null);
+    if (annule.current) return;
+    const brut = texte.replace(/[\s  €]/g, '').replace(',', '.').replace('−', '-');
+    const v = brut === '' ? 0 : Number(brut);
+    if (Number.isFinite(v)) onValider(v);
+  };
+  if (texte === null)
+    return (
+      <button
+        type="button"
+        title={titre}
+        onFocus={ouvrir}
+        onClick={(e) => {
+          e.stopPropagation();
+          ouvrir();
+        }}
+        className="-mr-1 w-[calc(100%+0.25rem)] cursor-text rounded-md py-0.5 pr-1 text-right tabular-nums transition hover:bg-white/90 hover:ring-1 hover:ring-navy/10 focus:outline-none"
+      >
+        {children}
+      </button>
+    );
+  // Le champ se pose par-dessus la case (le montant reste en place, invisible, pour garder la
+  // largeur de colonne) : le tableau ne bouge pas pendant la frappe.
+  return (
+    <span className="relative block">
+      <span className="invisible block py-0.5 pr-1">{children}</span>
+      <input
+        autoFocus
+        size={1}
+        inputMode="decimal"
+        value={texte}
+        onChange={(e) => setTexte(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={valider}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') {
+            annule.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+        className="absolute -right-1 top-1/2 z-20 w-[4.75rem] -translate-y-1/2 rounded-md bg-white py-0.5 pr-1 text-right tabular-nums text-navy shadow-[0_4px_14px_-6px_rgba(0,4,40,0.35)] outline-none ring-1 ring-brand/60"
+      />
+    </span>
+  );
 }
 
 const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
@@ -93,7 +155,6 @@ export default function RentabilitePage() {
   const [estFixe, setEstFixe] = useState(false);
   const [delaiPaiement, setDelaiPaiement] = useState(0);
   const [importMsg, setImportMsg] = useState('');
-  const [montrerGrilleReel, setMontrerGrilleReel] = useState(false);
 
   const rm = useMemo(() => pnlMensuel.map((m) => resultatMensuel(m)), [pnlMensuel]);
   // Cumuls depuis janvier (fin de chaque mois) des grands soldes du compte de résultat.
@@ -112,7 +173,7 @@ export default function RentabilitePage() {
   const cumul = cumuls.resultat;
 
   const lignes: LigneSIG[] = [
-    { key: 'ca', label: "Chiffre d'affaires HT", kind: 'produit', val: (i) => pnlMensuel[i].caHt },
+    { key: 'ca', label: "Chiffre d'affaires HT", kind: 'produit', cat: 'caHt', val: (i) => pnlMensuel[i].caHt },
     { key: 'caCumul', label: 'CA cumulé', kind: 'cumul', val: (i) => cumuls.ca[i] },
     { key: 'achats', label: 'Achats consommés', kind: 'charge', cat: 'achatsMarchandisesMp', val: (i) => pnlMensuel[i].achatsMarchandisesMp },
     { key: 'marge', label: 'Marge brute', kind: 'solde', fort: true, val: (i) => rm[i].margeBrute },
@@ -134,6 +195,22 @@ export default function RentabilitePage() {
     l.kind === 'cumul' ? l.val(n) : Array.from({ length: n + 1 }, (_, i) => l.val(i)).reduce((x, y) => x + y, 0);
   const totalLigne = (l: LigneSIG) => cumulLigne(l, 11);
   const nbColonnes = finAnnee ? 14 : 15;
+
+  // Saisie directe dans le tableau : l'écart avec le montant affiché est enregistré comme une
+  // correction du réalisé du mois (même effet que l'ancienne grille « Corriger le compte de
+  // résultat »). Les saisies, l'URSSAF automatique et la trésorerie restent inchangées.
+  const saisirMontant = (l: LigneSIG, i: number, nouveau: number) => {
+    if (!l.cat) return;
+    const ecart = nouveau - l.val(i);
+    if (Math.abs(ecart) < 0.005) return;
+    const reel = entreesReel.pnl[i][l.cat] ?? 0;
+    majReelMois(i, { [l.cat]: Math.round((reel + ecart) * 100) / 100 });
+  };
+  /** Corrections saisies dans le tableau pour une catégorie (réalisé), quand aucun import ne les détaille. */
+  const correctionsTableau = (cat: keyof LignePnlMensuelle) =>
+    postesCategorie(cat).length > 0
+      ? []
+      : entreesReel.pnl.map((m, i) => ({ mois: i, montant: m[cat] ?? 0 })).filter((c) => Math.abs(c.montant) >= 0.005);
 
   const chartData = pnl.parMois.map((m, i) => ({ mois: MOIS_COURT[i], resultat: m.resultatNet, cumule: pnl.resultatCumule[i] }));
   const postesCategorie = (cat: keyof LignePnlMensuelle) => postes.filter((p) => categorieDeCompte(p.compte) === cat);
@@ -245,7 +322,7 @@ export default function RentabilitePage() {
       {/* Compte de résultat détaillé — mois en colonnes, postes en lignes */}
       <Section
         title="Résultat détaillé"
-        action={<span className="text-[11px] text-slate-500">En euros HT · cliquez sur une charge pour voir son détail</span>}
+        action={<span className="text-[11px] text-slate-500">En euros HT · cliquez sur un montant pour le modifier, sur une charge pour son détail</span>}
       >
         <div className="overflow-x-auto">
           <table className="w-full border-separate border-spacing-0 text-[13px] tabular-nums">
@@ -276,7 +353,7 @@ export default function RentabilitePage() {
                 const derniere = idx === lignes.length - 1;
                 // Un seul trait, au-dessus des sous-totaux (marge, EBE, résultat) : lecture « relevé », pas grille.
                 const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : '';
-                const vertical = estCumul ? 'pb-2.5 pt-0' : l.fort ? `pt-2.5 ${suiviDUnCumul ? 'pb-0.5' : 'pb-2.5'}` : suiviDUnCumul ? 'pb-0.5 pt-2' : 'py-2';
+                const vertical = estCumul ? 'pb-2.5 pt-0' : l.fort ? `pt-2.5 ${suiviDUnCumul ? 'pb-0.5' : 'pb-2.5'}` : suiviDUnCumul ? 'pb-0 pt-1.5' : 'py-1.5'; // lignes saisissables : la cellule a déjà sa marge
                 const couleur = (v: number) =>
                   v < 0 ? 'text-rose-600' : estCumul ? 'text-slate-400' : l.fort ? 'text-navy' : l.kind === 'charge' ? 'text-slate-600' : 'text-slate-800';
                 // Montant sans « € » (rappelé en en-tête) ; un poste vide s'efface.
@@ -287,14 +364,14 @@ export default function RentabilitePage() {
                     Math.round(v).toLocaleString('fr-FR').replace('-', '−')
                   );
                 const tailleCumul = estCumul ? 'text-[11px]' : '';
+                // CA et charges se saisissent directement ; les soldes et cumuls se calculent.
+                const editable = !!l.cat && (l.kind === 'produit' || l.kind === 'charge');
                 return (
                   <Fragment key={l.key}>
-                    <tr
-                      className={`${cliquable ? 'group cursor-pointer' : ''}`}
-                      onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as keyof LignePnlMensuelle)) : undefined}
-                    >
+                    <tr className="group">
                       <td
-                        className={`${trait} ${vertical} whitespace-nowrap pr-4 text-left max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white ${
+                        onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as keyof LignePnlMensuelle)) : undefined}
+                        className={`${trait} ${vertical} ${cliquable ? 'cursor-pointer' : ''} whitespace-nowrap pr-4 text-left max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white ${
                           estCumul ? 'pl-5 text-[11px] text-slate-400' : l.fort ? 'pl-1 font-semibold text-navy' : l.kind === 'charge' ? 'pl-1 text-slate-600 group-hover:text-navy' : 'pl-1 font-medium text-slate-800'
                         }`}
                       >
@@ -309,7 +386,13 @@ export default function RentabilitePage() {
                         const aVenir = !finAnnee && i > moisRef;
                         return (
                           <td key={i} className={`${trait} ${vertical} ${tailleCumul} px-1.5 text-right ${aVenir ? 'opacity-50' : ''} ${l.fort ? 'font-semibold' : ''} ${couleur(v)}`}>
-                            {montant(v)}
+                            {editable ? (
+                              <CelluleSaisie valeur={v} onValider={(nv) => saisirMontant(l, i, nv)} titre={`${l.label} · ${MOIS[i]} : cliquez pour saisir le montant`}>
+                                {montant(v)}
+                              </CelluleSaisie>
+                            ) : (
+                              montant(v)
+                            )}
                           </td>
                         );
                       })}
@@ -329,10 +412,25 @@ export default function RentabilitePage() {
                     {ouvert && (
                       <tr>
                         <td colSpan={nbColonnes} className="px-1 pb-3 pt-1">
-                          {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) ? (
-                            <p className="text-xs text-slate-700">Aucun détail pour cette catégorie (importez un FEC ou ajoutez une charge en saisie manuelle).</p>
+                          {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) && correctionsTableau(l.cat as keyof LignePnlMensuelle).length === 0 ? (
+                            <p className="text-xs text-slate-700">Aucun détail pour cette catégorie. Saisissez un montant directement dans le tableau, importez un FEC ou ajoutez une charge plus bas.</p>
                           ) : (
                             <div className="space-y-1.5">
+                              {correctionsTableau(l.cat as keyof LignePnlMensuelle).length > 0 && (
+                                <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm">
+                                  <span className="flex flex-wrap items-center gap-2 text-slate-800">
+                                    Corrections saisies dans le tableau
+                                    <span className="text-[10px] text-slate-500">
+                                      {correctionsTableau(l.cat as keyof LignePnlMensuelle)
+                                        .map((c) => `${MOIS_COURT[c.mois]} ${c.montant > 0 ? '+' : '−'}${eur(Math.abs(c.montant))}`)
+                                        .join(' · ')}
+                                    </span>
+                                  </span>
+                                  <span className="tabular-nums font-medium text-slate-800">
+                                    {eur(correctionsTableau(l.cat as keyof LignePnlMensuelle).reduce((a, c) => a + c.montant, 0))}
+                                  </span>
+                                </div>
+                              )}
                               {ligneAuto(l.cat as keyof LignePnlMensuelle) && (
                                 <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm">
                                   <span className="flex flex-wrap items-center gap-2 text-slate-800">
@@ -398,70 +496,6 @@ export default function RentabilitePage() {
             </tbody>
           </table>
         </div>
-      </Section>
-
-      {/* Corriger le compte de résultat réel, mois par mois */}
-      <Section
-        title="Corriger le compte de résultat mois par mois"
-        action={
-          <button
-            onClick={() => setMontrerGrilleReel((v) => !v)}
-            className="rounded-full border border-navy/15 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          >
-            {montrerGrilleReel ? 'Masquer' : 'Saisir à la main'}
-          </button>
-        }
-      >
-        {!montrerGrilleReel ? (
-          <p className="text-xs text-slate-700">
-            Ajustez chaque ligne, mois par mois, sur ce qui s’est réellement passé (le réalisé). Exemple : une rémunération de 2 500 € mais seulement 1 000 € en juin. Cliquez sur « Saisir à la main ».
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-navy/10 text-[11px] uppercase tracking-wide text-slate-700">
-                  <th className="sticky left-0 z-10 bg-white py-2 pr-3 text-left font-semibold">Poste (réel)</th>
-                  {MOIS_COURT.map((m) => (<th key={m} className="px-1 py-2 text-right font-semibold">{m}</th>))}
-                </tr>
-              </thead>
-              <tbody>
-                {([
-                  { champ: 'caHt', label: "Chiffre d'affaires HT" },
-                  { champ: 'achatsMarchandisesMp', label: 'Achats consommés' },
-                  { champ: 'autresAchatsChargesExternes', label: 'Charges externes' },
-                  { champ: 'salairesEtCharges', label: 'Salaires et charges' },
-                  { champ: 'impotsEtTaxes', label: 'Impôts et taxes' },
-                  { champ: 'chargesFinancieres', label: 'Charges financières' },
-                  { champ: 'chargesExceptionnelles', label: 'Charges exceptionnelles' },
-                  { champ: 'amortissements', label: 'Amortissements' },
-                ] as { champ: keyof LignePnlMensuelle; label: string }[]).map((l) => (
-                  <tr key={l.champ} className="border-b border-navy/[0.05]">
-                    <td className="sticky left-0 z-10 bg-white py-1.5 pr-3 text-left text-slate-800">{l.label}</td>
-                    {Array.from({ length: 12 }, (_, i) => {
-                      const v = entreesReel.pnl[i][l.champ];
-                      return (
-                        <td key={i} className="px-1 py-1 text-right">
-                          <input
-                            key={`${l.champ}-${i}-${v}`}
-                            type="number"
-                            defaultValue={v || ''}
-                            placeholder="0"
-                            onBlur={(e) => { const nv = Number(e.target.value) || 0; if (nv !== v) majReelMois(i, { [l.champ]: nv }); }}
-                            className="w-16 rounded-md border border-transparent bg-transparent px-1 py-1 text-right text-xs tabular-nums text-slate-700 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none"
-                          />
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-2 text-[11px] text-slate-500">
-              Ces montants sont le <b>réalisé</b>. Les produits et charges « à venir » saisis plus bas s’ajoutent par-dessus en prévisionnel. Pensez à régler le « dernier mois clôturé » pour éviter de compter deux fois un mois à la fois réalisé et prévu.
-            </p>
-          </div>
-        )}
       </Section>
 
       {/* Saisie manuelle : produits et charges */}
