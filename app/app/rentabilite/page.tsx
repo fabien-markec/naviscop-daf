@@ -41,7 +41,8 @@ function categorieDeCompte(compte: string): keyof LignePnlMensuelle | null {
   return null;
 }
 
-type KindSIG = 'produit' | 'charge' | 'solde';
+/** `cumul` : ligne cumulée depuis janvier (la valeur d'un mois est déjà le total à fin de ce mois). */
+type KindSIG = 'produit' | 'charge' | 'solde' | 'cumul';
 interface LigneSIG {
   key: string;
   label: string;
@@ -95,29 +96,42 @@ export default function RentabilitePage() {
   const [montrerGrilleReel, setMontrerGrilleReel] = useState(false);
 
   const rm = useMemo(() => pnlMensuel.map((m) => resultatMensuel(m)), [pnlMensuel]);
-  const cumul = useMemo(() => {
-    let c = 0;
-    return rm.map((r) => (c += r.resultatNet));
-  }, [rm]);
+  // Cumuls depuis janvier (fin de chaque mois) des grands soldes du compte de résultat.
+  const cumuls = useMemo(() => {
+    const cumuler = (f: (i: number) => number) => {
+      let c = 0;
+      return Array.from({ length: 12 }, (_, i) => (c += f(i)));
+    };
+    return {
+      ca: cumuler((i) => pnlMensuel[i].caHt),
+      marge: cumuler((i) => rm[i].margeBrute),
+      ebe: cumuler((i) => rm[i].ebe),
+      resultat: cumuler((i) => rm[i].resultatNet),
+    };
+  }, [pnlMensuel, rm]);
+  const cumul = cumuls.resultat;
 
   const lignes: LigneSIG[] = [
     { key: 'ca', label: "Chiffre d'affaires HT", kind: 'produit', val: (i) => pnlMensuel[i].caHt },
+    { key: 'caCumul', label: 'CA cumulé', kind: 'cumul', val: (i) => cumuls.ca[i] },
     { key: 'achats', label: 'Achats consommés', kind: 'charge', cat: 'achatsMarchandisesMp', val: (i) => pnlMensuel[i].achatsMarchandisesMp },
     { key: 'marge', label: 'Marge brute', kind: 'solde', fort: true, val: (i) => rm[i].margeBrute },
+    { key: 'margeCumul', label: 'Marge brute cumulée', kind: 'cumul', val: (i) => cumuls.marge[i] },
     { key: 'externes', label: 'Charges externes', kind: 'charge', cat: 'autresAchatsChargesExternes', val: (i) => pnlMensuel[i].autresAchatsChargesExternes },
     { key: 'impots', label: 'Impôts et taxes', kind: 'charge', cat: 'impotsEtTaxes', val: (i) => pnlMensuel[i].impotsEtTaxes },
     { key: 'salaires', label: 'Salaires et charges', kind: 'charge', cat: 'salairesEtCharges', val: (i) => pnlMensuel[i].salairesEtCharges },
     { key: 'ebe', label: "Excédent brut d'exploitation (EBE)", kind: 'solde', fort: true, val: (i) => rm[i].ebe },
+    { key: 'ebeCumul', label: 'EBE cumulé', kind: 'cumul', val: (i) => cumuls.ebe[i] },
     { key: 'fin', label: 'Charges financières', kind: 'charge', cat: 'chargesFinancieres', val: (i) => pnlMensuel[i].chargesFinancieres },
     { key: 'exc', label: 'Charges exceptionnelles', kind: 'charge', cat: 'chargesExceptionnelles', val: (i) => pnlMensuel[i].chargesExceptionnelles },
     { key: 'amort', label: 'Dotations aux amortissements', kind: 'charge', cat: 'amortissements', val: (i) => pnlMensuel[i].amortissements },
     { key: 'resultat', label: 'Résultat net', kind: 'solde', fort: true, val: (i) => rm[i].resultatNet },
-    { key: 'cumul', label: 'Résultat cumulé', kind: 'solde', val: (i) => cumul[i] },
+    { key: 'cumul', label: 'Résultat cumulé', kind: 'cumul', val: (i) => cumul[i] },
   ];
 
-  /** Total d'une ligne de janvier à la fin du mois `n` (le résultat cumulé se lit tel quel). */
+  /** Total d'une ligne de janvier à la fin du mois `n` (une ligne cumulée se lit telle quelle). */
   const cumulLigne = (l: LigneSIG, n: number) =>
-    l.key === 'cumul' ? cumul[n] : Array.from({ length: n + 1 }, (_, i) => l.val(i)).reduce((x, y) => x + y, 0);
+    l.kind === 'cumul' ? l.val(n) : Array.from({ length: n + 1 }, (_, i) => l.val(i)).reduce((x, y) => x + y, 0);
   const totalLigne = (l: LigneSIG) => cumulLigne(l, 11);
   const nbColonnes = finAnnee ? 14 : 15;
 
@@ -249,13 +263,15 @@ export default function RentabilitePage() {
               {lignes.map((l) => {
                 const cliquable = l.kind === 'charge' && !!l.cat;
                 const ouvert = cliquable && catOuverte === l.cat;
+                // Ligne cumulée : plus discrète, en italique, juste sous le solde qu'elle cumule.
+                const estCumul = l.kind === 'cumul';
                 return (
                   <Fragment key={l.key}>
                     <tr
-                      className={`border-b border-navy/[0.05] ${l.fort ? 'bg-slate-50 font-semibold' : ''} ${cliquable ? 'cursor-pointer hover:bg-white/60' : ''}`}
+                      className={`border-b border-navy/[0.05] ${l.fort ? 'bg-slate-50 font-semibold' : ''} ${estCumul ? 'text-[12px] italic' : ''} ${cliquable ? 'cursor-pointer hover:bg-white/60' : ''}`}
                       onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as keyof LignePnlMensuelle)) : undefined}
                     >
-                      <td className={`sticky left-0 z-10 py-2 pr-3 text-left ${l.fort ? 'bg-slate-50 text-navy' : 'bg-white text-slate-800'}`}>
+                      <td className={`sticky left-0 z-10 py-2 pr-3 text-left ${l.fort ? 'bg-slate-50 text-navy' : estCumul ? 'bg-white pl-4 text-slate-500' : 'bg-white text-slate-800'}`}>
                         <span className="inline-flex items-center gap-1.5">
                           {cliquable && <ChevronRight className={`h-3.5 w-3.5 text-slate-600 transition-transform ${ouvert ? 'rotate-90' : ''}`} />}
                           {l.kind === 'charge' && <span className="text-slate-600">−</span>}
@@ -267,8 +283,8 @@ export default function RentabilitePage() {
                         // Mois après le mois de référence : encore à venir, en plus clair.
                         const aVenir = !finAnnee && i > moisRef;
                         return (
-                          <td key={i} className={`px-2 py-2 text-right tabular-nums ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : l.fort ? 'text-navy' : 'text-slate-700'}`}>
-                            {v !== 0 || l.kind === 'solde' ? eur(v) : '—'}
+                          <td key={i} className={`px-2 py-2 text-right tabular-nums ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : l.fort ? 'text-navy' : estCumul ? 'text-slate-500' : 'text-slate-700'}`}>
+                            {v !== 0 || l.kind === 'solde' || estCumul ? eur(v) : '—'}
                           </td>
                         );
                       })}
