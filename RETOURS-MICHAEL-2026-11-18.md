@@ -15,6 +15,13 @@ Pour que le dossier de Zoé tombe juste une fois déployé, deux gestes sont à 
 1. **Rentabilité → bouton « Supprimer ces saisies »** dans le bandeau orange : il retire les 7 saisies URSSAF manuelles. L'échéancier du paramétrage est alors repris automatiquement dans « Salaires et charges ».
 2. **Saisies manuelles → catégorie « Rémunération du dirigeant »** sur les 9 lignes « Salaire Zoé ». L'alerte de rémunération disparaît alors (capacité ≈ 3 852 €/mois charges comprises, contre 3 625 € visés).
 
+**Retours de Fabien du 18/11, faits sur la même branche :**
+- **Choix du mois** commun au tableau de bord et à Rentabilité : « Je me situe à fin [mois] », toujours visible. Le tableau de bord se recalcule à la fin du mois choisi (trésorerie à 3 / 6 mois et cash disponible partent de ce mois).
+- **Rentabilité cumulée** : CA, marge brute, EBE et résultat net de janvier à la fin du mois choisi, l'année en rappel. Colonne « À fin [mois] » dans le résultat détaillé.
+- **Lignes « cumulé »** sous le CA, la marge brute, l'EBE et le résultat net.
+- **Nouveau look du résultat détaillé** (relevé financier, plus de grille type Excel, tient en largeur).
+- **Montants modifiables directement dans le tableau** (point 15 ci-dessous).
+
 ⚠️ **Après le geste 1, le chiffre principal de trésorerie monte fortement** (≈ 40 k€ fin novembre sur la copie de test). L'URSSAF n'est plus retirée que dans le « solde après fiscalité » du plan de trésorerie, comme pour tous les dossiers. Il faut donc trancher le **point 8** (afficher le solde après fiscalité en chiffre principal) avant de déployer, ou en même temps.
 
 ---
@@ -118,6 +125,7 @@ Le CA projeté atteint 79,1 % de l'objectif (voyant de gestion), mais aucune ale
 Michaël a masqué cette grille. Il demande si on peut l'intégrer au tableau « Résultat détaillé », ligne par ligne, pour éviter de multiplier les blocs (« il faut voir avec l'IA si ça paraît pertinent »).
 **Avis :** oui. Avec le point 14, chaque cellule du tableau devient modifiable, et la grille par catégorie fait doublon.
 **Décision :** valider avant de la supprimer.
+**Fait (validé par Fabien le 18/11).** Chaque montant du CA et des charges se modifie en cliquant dessus (Entrée ou Tab valide, Échap annule). L'écart avec le montant affiché est enregistré comme correction du réalisé du mois, comme le faisait la grille, qui est retirée. Les corrections apparaissent dans le détail de la ligne (« Corrections saisies dans le tableau · Aoû +396 € »). Elles changent le résultat, pas la trésorerie (comme avant). Reste du point 14 : les 12 cases par charge fixe dans le détail.
 
 ### 16. Saisies manuelles : séparer charges et produits [05:55 → 06:10]
 Deux listes (ou deux onglets) : **Charges** d'un côté, **Produits** de l'autre. Code : `app/app/rentabilite/page.tsx:426`.
