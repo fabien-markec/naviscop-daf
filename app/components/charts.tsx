@@ -134,8 +134,11 @@ export function FluxChart({
 
 export function ResultatChart({
   data,
+  moisRepere,
 }: {
   data: { mois: string; resultat: number; cumule: number }[];
+  /** Mois de référence (libellé court) marqué d'un trait vertical. */
+  moisRepere?: string;
 }) {
   return (
     <ResponsiveContainer width="100%" height={290}>
@@ -145,6 +148,14 @@ export function ResultatChart({
         <YAxis tickFormatter={fmtK} tick={AXIS} tickLine={false} axisLine={false} width={38} />
         <Tooltip contentStyle={tooltipStyle} labelStyle={labelStyle} cursor={{ fill: 'rgba(0,4,40,0.04)' }} formatter={(v: number) => eur(v)} />
         <ReferenceLine y={0} stroke={C.axis} strokeOpacity={0.4} />
+        {moisRepere && (
+          <ReferenceLine
+            x={moisRepere}
+            stroke="rgba(0,4,40,0.35)"
+            strokeDasharray="3 3"
+            label={{ value: moisRepere, position: 'top', fill: 'rgba(0,4,40,0.55)', fontSize: 11 }}
+          />
+        )}
         <Legend {...legendProps} />
         <Bar dataKey="resultat" name="Résultat du mois" radius={[3, 3, 0, 0]} maxBarSize={22} {...noAnim}>
           {data.map((d, i) => (

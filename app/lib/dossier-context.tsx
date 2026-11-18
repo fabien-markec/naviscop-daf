@@ -66,6 +66,8 @@ export interface DossierEntry {
   exercice: number;
 }
 
+export type VuePeriode = 'aujourdhui' | 'annee' | 'perso';
+
 interface Workspace {
   role: Role;
   dossiers: DossierEntry[];
@@ -92,6 +94,16 @@ interface DossierContextValue {
   moisClotureIndex: number;
   /** Mois en cours de l'exercice (0-11), à la date du jour. */
   moisCourant: number;
+  /**
+   * Période affichée, commune à toutes les pages : fin du mois en cours (« à aujourd'hui »),
+   * fin d'année (projeté) ou fin d'un mois choisi.
+   */
+  vuePeriode: VuePeriode;
+  /** Mois de référence (0-11) : les indicateurs sont cumulés de janvier à la fin de ce mois. */
+  moisRef: number;
+  choisirVuePeriode: (vue: VuePeriode) => void;
+  /** Se place à la fin d'un mois donné (vue « Personnalisé »). */
+  choisirMoisRef: (mois: number) => void;
   /**
    * Charges saisies à la main qui ressemblent à de l'URSSAF alors que l'échéancier URSSAF du
    * paramétrage est rempli : double compte. Tant qu'il en reste, l'échéancier n'est pas repris
@@ -177,6 +189,8 @@ const DossierContext = createContext<DossierContextValue | null>(null);
 export function DossierProvider({ children }: { children: React.ReactNode }) {
   const [ws, setWs] = useState<Workspace>(defautWorkspace);
   const [chargement, setChargement] = useState<boolean>(supabaseConfigured);
+  const [vuePeriode, setVuePeriode] = useState<VuePeriode>('aujourdhui');
+  const [moisPerso, setMoisPerso] = useState<number | null>(null);
 
   // --- Mode Supabase : charge les vrais dossiers ---
   useEffect(() => {
@@ -233,6 +247,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     const base = actif ? actif.entreesBase : entreesVides();
     const clot = actif?.moisClotureIndex ?? -1;
     const moisCourant = moisEnCoursExercice(actif?.exercice);
+    const moisRef = vuePeriode === 'annee' ? 11 : vuePeriode === 'perso' ? (moisPerso ?? moisCourant) : moisCourant;
     const fusion = actif
       ? appliquerCoutDirigeantIS(fusionnerPrevisionnels(actif.entreesBase, actif.previsionnels, clot), clot)
       : base;
@@ -259,6 +274,13 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       planActions: actif?.planActions ?? [],
       moisClotureIndex: actif?.moisClotureIndex ?? -1,
       moisCourant,
+      vuePeriode,
+      moisRef,
+      choisirVuePeriode: (vue) => setVuePeriode(vue),
+      choisirMoisRef: (mois) => {
+        setMoisPerso(mois);
+        setVuePeriode('perso');
+      },
       saisiesUrssafEnDoublon,
       dateBilan: actif?.dateBilan ?? '',
       exercice: actif?.exercice ?? 0,
@@ -483,7 +505,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         supabase?.auth.signOut();
       },
     };
-  }, [ws, chargement]);
+  }, [ws, chargement, vuePeriode, moisPerso]);
 
   return <DossierContext.Provider value={value}>{children}</DossierContext.Provider>;
 }

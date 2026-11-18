@@ -2,15 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { MOIS, calculerPnl, chargesFixesAnnuelles, coutDirigeantDansResultat } from '@naviscop/finance-engine';
+import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, coutDirigeantDansResultat } from '@naviscop/finance-engine';
 import { useDossier } from '@/lib/dossier-context';
 import { eur, pct } from '@/lib/format';
 import { KpiCard, StatBar, PageHeader, Section, ListeAlertes } from '@/components/ui';
 import { TresorerieRentabiliteChart } from '@/components/charts';
 import { CashDisponibleCard } from '@/components/enveloppes';
+import { SelecteurPeriode } from '@/components/periode';
 import { ChevronDown } from 'lucide-react';
-
-type VueDashboard = 'aujourdhui' | 'annee' | 'perso';
 
 const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 
@@ -26,16 +25,17 @@ const STATUT_STYLE: Record<string, string> = {
 };
 
 export default function DashboardPage() {
-  const { entrees, previsionnels, planActions, tableauDeBord, moisCourant, saisiesUrssafEnDoublon } = useDossier();
-  const [vue, setVue] = useState<VueDashboard>('aujourdhui');
-  const [moisPersoChoisi, setMoisPerso] = useState<number | null>(null);
-  const moisPerso = moisPersoChoisi ?? moisCourant;
+  const { entrees, previsionnels, planActions, moisClotureIndex, saisiesUrssafEnDoublon, vuePeriode: vue, moisRef } = useDossier();
 
   // Toutes les vues lisent le plan complet (réalisé + saisies) ; seule la date d'arrêt change :
-  // fin du mois en cours (« à aujourd'hui »), fin d'année, ou mois choisi.
-  // (Avant : « à aujourd'hui » ne lisait que l'import comptable et tombait à vide pour un dossier saisi à la main.)
+  // fin du mois en cours (« à aujourd'hui »), fin d'année, ou mois choisi. La période est
+  // partagée avec Rentabilité (contexte du dossier). Le tableau de bord est recalculé « comme si »
+  // on était à la fin du mois choisi : trésorerie à 3 / 6 mois et cash disponible partent de là.
+  const tableauDeBord = useMemo(
+    () => calculerTableauDeBord(entrees, moisClotureIndex, moisRef),
+    [entrees, moisClotureIndex, moisRef],
+  );
   const { kpis, tresorerie, pnl, alertes, cashDisponible } = tableauDeBord;
-  const moisRef = vue === 'annee' ? 11 : vue === 'perso' ? moisPerso : moisCourant;
   const nomMoisRef = MOIS[moisRef].toLowerCase();
   const soldeADate = tresorerie.parMois[moisRef]?.soldeFin ?? kpis.tresorerieDisponible;
   // Compte de résultat cumulé de janvier à la fin du mois de référence.
@@ -44,7 +44,7 @@ export default function DashboardPage() {
   const aFin = vue === 'annee' ? 'sur l’année' : `à fin ${nomMoisRef}`;
   const resultatRef = vue === 'annee' ? kpis.resultatPrevisionnel : pnlCumul.resultatNet;
   const horizonBorne = (idx: number, nb: number) =>
-    `fin ${MOIS[idx].toLowerCase()}${moisCourant + nb > 11 ? ' (fin d’exercice)' : ''}`;
+    `fin ${MOIS[idx].toLowerCase()}${moisRef + nb > 11 ? ' (fin d’exercice)' : ''}`;
   const coutDirigeant = coutDirigeantDansResultat(entrees);
   const sansPrevision = vue !== 'aujourdhui' && previsionnels.length === 0;
   const [voyantsOuverts, setVoyantsOuverts] = useState(false);
@@ -77,43 +77,8 @@ export default function DashboardPage() {
         subtitle="Comprendre la situation financière en 30 secondes, et savoir quoi décider."
       />
 
-      {/* Sélecteur de vue : à date / fin d'année / mois personnalisé */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-full border border-navy/10 bg-white/70 p-1">
-          {([
-            ['aujourdhui', 'À aujourd’hui'],
-            ['annee', 'Prévision fin d’année'],
-            ['perso', 'Personnalisé'],
-          ] as [VueDashboard, string][]).map(([v, label]) => (
-            <button
-              key={v}
-              onClick={() => setVue(v)}
-              className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-                vue === v ? 'bg-brand text-white shadow-[0_4px_12px_-4px_rgba(0,98,184,0.4)]' : 'text-slate-700 hover:text-navy'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {vue === 'perso' && (
-          <select
-            value={moisPerso}
-            onChange={(e) => setMoisPerso(Number(e.target.value))}
-            className="rounded-full border border-navy/10 bg-white/70 px-3 py-1.5 text-sm text-navy outline-none focus:border-brand/50"
-          >
-            {MOIS.map((m, i) => (
-              <option key={m} value={i}>
-                Situation à fin {m}
-              </option>
-            ))}
-          </select>
-        )}
-        <span className="text-xs text-slate-700">
-          Situation à fin <strong>{MOIS[moisRef]}</strong>
-          {vue === 'aujourdhui' ? ' (mois en cours)' : vue === 'annee' ? ' (projeté)' : ''}
-        </span>
-      </div>
+      {/* Sélecteur de période (commun avec Rentabilité) : à date / fin d'année / mois choisi */}
+      <SelecteurPeriode />
 
       {saisiesUrssafEnDoublon.length > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

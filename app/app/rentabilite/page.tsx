@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { ChevronRight, Trash2, Upload } from 'lucide-react';
 import {
   MOIS,
+  calculerPnl,
   resultatMensuel,
   categoriePnl,
   CATEGORIES_SANS_TVA,
@@ -15,6 +16,7 @@ import { useDossier } from '@/lib/dossier-context';
 import { eur, pct } from '@/lib/format';
 import { KpiCard, PageHeader, Section } from '@/components/ui';
 import { ResultatChart } from '@/components/charts';
+import { SelecteurPeriode } from '@/components/periode';
 
 const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 
@@ -59,10 +61,17 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef } = useDossier();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
   const pnlMensuel = entrees.pnl;
+  // Indicateurs cumulés de janvier à la fin du mois de référence (période commune au tableau de bord).
+  const finAnnee = vuePeriode === 'annee';
+  const nomMoisRef = MOIS[moisRef].toLowerCase();
+  const cumulRef = useMemo(() => calculerPnl(pnlMensuel.slice(0, moisRef + 1)).annuel, [pnlMensuel, moisRef]);
+  const k = finAnnee ? a : cumulRef;
+  const libelleKpi = (nom: string) => (finAnnee ? `${nom} (année)` : `${nom} à fin ${nomMoisRef}`);
+  const rappelAnnee = (v: number) => (finAnnee ? 'projection sur l’année' : `cumulé · année : ${eur(v)}`);
   const postes = entrees.detail?.charges ?? [];
   // Saisies qui concernent le compte de résultat (hors mouvements bancaires purs, saisis dans Trésorerie).
   const previsionnelsResultat = previsionnels.filter((mv) => mv.type !== 'mouvement_bancaire');
@@ -106,7 +115,11 @@ export default function RentabilitePage() {
     { key: 'cumul', label: 'Résultat cumulé', kind: 'solde', val: (i) => cumul[i] },
   ];
 
-  const totalLigne = (l: LigneSIG) => (l.key === 'cumul' ? cumul[11] : Array.from({ length: 12 }, (_, i) => l.val(i)).reduce((x, y) => x + y, 0));
+  /** Total d'une ligne de janvier à la fin du mois `n` (le résultat cumulé se lit tel quel). */
+  const cumulLigne = (l: LigneSIG, n: number) =>
+    l.key === 'cumul' ? cumul[n] : Array.from({ length: n + 1 }, (_, i) => l.val(i)).reduce((x, y) => x + y, 0);
+  const totalLigne = (l: LigneSIG) => cumulLigne(l, 11);
+  const nbColonnes = finAnnee ? 14 : 15;
 
   const chartData = pnl.parMois.map((m, i) => ({ mois: MOIS_COURT[i], resultat: m.resultatNet, cumule: pnl.resultatCumule[i] }));
   const postesCategorie = (cat: keyof LignePnlMensuelle) => postes.filter((p) => categorieDeCompte(p.compte) === cat);
@@ -185,6 +198,8 @@ export default function RentabilitePage() {
     <div className="space-y-6">
       <PageHeader title="Rentabilité" subtitle="L’activité gagne-t-elle vraiment de l’argent ? Compte de résultat détaillé, mois par mois." />
 
+      <SelecteurPeriode />
+
       {saisiesUrssafEnDoublon.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <p className="min-w-0 flex-1">
@@ -203,14 +218,14 @@ export default function RentabilitePage() {
       )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <KpiCard label="CA HT annuel" value={eur(a.caHt)} />
-        <KpiCard label="Marge brute" value={eur(a.margeBrute)} hint={pct(a.tauxMarqueBrute)} />
-        <KpiCard label="EBE" value={eur(a.ebe)} tone={a.ebe < 0 ? 'negative' : 'positive'} />
-        <KpiCard label="Résultat net" value={eur(a.resultatNet)} tone={a.resultatNet < 0 ? 'negative' : 'positive'} />
+        <KpiCard label={libelleKpi('CA HT')} value={eur(k.caHt)} hint={rappelAnnee(a.caHt)} />
+        <KpiCard label={libelleKpi('Marge brute')} value={eur(k.margeBrute)} hint={`${pct(k.tauxMarqueBrute)} du CA · ${rappelAnnee(a.margeBrute)}`} />
+        <KpiCard label={libelleKpi('EBE')} value={eur(k.ebe)} tone={k.ebe < 0 ? 'negative' : 'positive'} hint={rappelAnnee(a.ebe)} />
+        <KpiCard label={libelleKpi('Résultat net')} value={eur(k.resultatNet)} tone={k.resultatNet < 0 ? 'negative' : 'positive'} hint={rappelAnnee(a.resultatNet)} />
       </div>
 
       <Section title="Résultat mensuel et cumulé">
-        <ResultatChart data={chartData} />
+        <ResultatChart data={chartData} moisRepere={finAnnee ? undefined : MOIS_COURT[moisRef]} />
       </Section>
 
       {/* Compte de résultat détaillé — mois en colonnes, postes en lignes */}
@@ -221,9 +236,12 @@ export default function RentabilitePage() {
             <thead>
               <tr className="border-b border-navy/10 text-[11px] uppercase tracking-wide text-slate-700">
                 <th className="sticky left-0 z-10 bg-white py-2 pr-3 text-left font-semibold">Poste</th>
-                {MOIS_COURT.map((m) => (
-                  <th key={m} className="px-2 py-2 text-right font-semibold">{m}</th>
+                {MOIS_COURT.map((m, i) => (
+                  <th key={m} className={`px-2 py-2 text-right font-semibold ${!finAnnee && i === moisRef ? 'text-brand' : ''}`}>{m}</th>
                 ))}
+                {!finAnnee && (
+                  <th className="whitespace-nowrap bg-brand/[0.06] px-2 py-2 text-right font-semibold text-brand">À fin {MOIS_COURT[moisRef]}</th>
+                )}
                 <th className="px-2 py-2 text-right font-semibold text-navy">Année</th>
               </tr>
             </thead>
@@ -246,17 +264,24 @@ export default function RentabilitePage() {
                       </td>
                       {Array.from({ length: 12 }, (_, i) => {
                         const v = l.val(i);
+                        // Mois après le mois de référence : encore à venir, en plus clair.
+                        const aVenir = !finAnnee && i > moisRef;
                         return (
-                          <td key={i} className={`px-2 py-2 text-right tabular-nums ${v < 0 ? 'text-rose-600' : l.fort ? 'text-navy' : 'text-slate-700'}`}>
+                          <td key={i} className={`px-2 py-2 text-right tabular-nums ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : l.fort ? 'text-navy' : 'text-slate-700'}`}>
                             {v !== 0 || l.kind === 'solde' ? eur(v) : '—'}
                           </td>
                         );
                       })}
+                      {!finAnnee && (
+                        <td className={`bg-brand/[0.06] px-2 py-2 text-right font-semibold tabular-nums ${cumulLigne(l, moisRef) < 0 ? 'text-rose-600' : 'text-brand'}`}>
+                          {eur(cumulLigne(l, moisRef))}
+                        </td>
+                      )}
                       <td className={`px-2 py-2 text-right font-semibold tabular-nums ${totalLigne(l) < 0 ? 'text-rose-600' : 'text-navy'}`}>{eur(totalLigne(l))}</td>
                     </tr>
                     {ouvert && (
                       <tr>
-                        <td colSpan={14} className="bg-slate-50 px-3 py-2">
+                        <td colSpan={nbColonnes} className="bg-slate-50 px-3 py-2">
                           {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) ? (
                             <p className="text-xs text-slate-700">Aucun détail pour cette catégorie (importez un FEC ou ajoutez une charge en saisie manuelle).</p>
                           ) : (
