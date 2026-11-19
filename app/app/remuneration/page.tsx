@@ -7,7 +7,7 @@ import { eur, pct } from '@/lib/format';
 import { PageHeader, Section, KpiCard } from '@/components/ui';
 
 export default function RemunerationPage() {
-  const { entrees, profilFiscal } = useDossier();
+  const { entrees, profilFiscal, moisClotureIndex } = useDossier();
   const [remuSouhaitee, setRemuSouhaitee] = useState(
     entrees.parametrage.objectifRemunerationMensuelle || 3000,
   );
@@ -21,8 +21,8 @@ export default function RemunerationPage() {
   );
 
   const capacite = useMemo(
-    () => calculerCapaciteRemuneration(entrees, remuSouhaitee, tauxPct / 100),
-    [entrees, remuSouhaitee, tauxPct],
+    () => calculerCapaciteRemuneration(entrees, remuSouhaitee, tauxPct / 100, moisClotureIndex),
+    [entrees, remuSouhaitee, tauxPct, moisClotureIndex],
   );
 
   const champ =
@@ -40,12 +40,35 @@ export default function RemunerationPage() {
           label="Finançable durablement"
           value={`${eur(capacite.capaciteActuelleMensuelle)} / mois`}
           tone={capacite.capaciteActuelleMensuelle <= 0 ? 'negative' : 'positive'}
-          hint={capacite.dejaVerseMensuel > 0 ? `charges comprises, dont ${eur(capacite.dejaVerseMensuel)} / mois déjà versés` : 'charges sociales comprises'}
-          info="Ce que l'activité peut consacrer chaque mois à votre rémunération, charges sociales comprises, sans puiser dans la trésorerie : cash généré + ce qui vous est déjà versé dans le résultat (rémunération du dirigeant et ses cotisations), pour ne pas le compter deux fois."
+          hint={capacite.dejaVerseMensuel > 0 ? `rémunération nette, dont ${eur(capacite.dejaVerseMensuel)} / mois déjà saisis` : 'rémunération nette'}
+          info="Ce que vous pouvez vous verser chaque mois sans faire descendre votre trésorerie de fin d'année sous votre matelas de sécurité : (trésorerie prévue fin d'année + rémunération déjà saisie − seuil minimal) ÷ 12, en tenant compte des charges sociales qu'entraînerait un supplément."
         />
         <KpiCard label="Taux de marge" value={pct(capacite.tauxMarge)} info="Part du chiffre d'affaires qui reste après les achats directs. C'est ce qui finance vos charges et votre rémunération." />
         <KpiCard label="CA annuel actuel" value={eur(capacite.caActuelAnnuel)} />
       </div>
+
+      <Section title="Comment est calculée votre capacité">
+        <dl className="grid grid-cols-1 gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2">
+          {[
+            [`Trésorerie prévue fin décembre${capacite.detail.apresFiscalite ? ' (après URSSAF, impôt, TVA)' : ''}`, eur(capacite.detail.soldeFinAnnee)],
+            ['+ Rémunération déjà saisie sur l’année', eur(capacite.detail.remuDejaSaisie)],
+            [`− Seuil minimal de trésorerie (${entrees.parametrage.moisSecuriteTresorerie} mois de charges)`, eur(capacite.detail.seuilMinimal)],
+            ['= Enveloppe annuelle', eur(capacite.detail.enveloppe)],
+            [
+              capacite.detail.tauxCharges > 0
+                ? `Rémunération concrète (supplément ÷ ${(1 + capacite.detail.tauxCharges).toLocaleString('fr-FR')} pour les charges sociales)`
+                : 'Rémunération concrète (à l’IR et en micro, se verser plus ne change pas les cotisations)',
+              eur(capacite.detail.remuConcreteAnnuelle),
+            ],
+            ['÷ 12 = capacité mensuelle', `${eur(capacite.detail.mensuelle)} / mois`],
+          ].map(([l, v]) => (
+            <div key={l} className="flex items-baseline justify-between gap-4 border-b border-navy/[0.06] py-1">
+              <dt className="text-slate-700">{l}</dt>
+              <dd className="tabular-nums font-medium text-navy">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
 
       <Section title="Votre objectif de rémunération">
         <div className="flex flex-wrap items-end gap-6">

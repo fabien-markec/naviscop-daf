@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, coutDirigeantDansResultat } from '@naviscop/finance-engine';
+import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, capaciteRemunerationTresorerie } from '@naviscop/finance-engine';
 import { useDossier } from '@/lib/dossier-context';
 import { eur, pct } from '@/lib/format';
 import { KpiCard, StatBar, PageHeader, Section, ListeAlertes } from '@/components/ui';
@@ -46,7 +46,8 @@ export default function DashboardPage() {
   const resultatRef = vue === 'annee' ? kpis.resultatPrevisionnel : pnlCumul.resultatNet;
   const horizonBorne = (idx: number, nb: number) =>
     `fin ${MOIS[idx].toLowerCase()}${moisRef + nb > 11 ? ' (fin d’exercice)' : ''}`;
-  const coutDirigeant = coutDirigeantDansResultat(entrees);
+  // Capacité de rémunération : formule de Michaël (trésorerie de fin d'année + rémunération déjà saisie − seuil minimal).
+  const capRemu = capaciteRemunerationTresorerie(entrees, moisClotureIndex);
   const sansPrevision = vue !== 'aujourdhui' && previsionnels.length === 0;
   const [voyantsOuverts, setVoyantsOuverts] = useState(false);
   const chartData = tresorerie.parMois.map((m, i) => ({
@@ -275,16 +276,20 @@ export default function DashboardPage() {
           <KpiCard
             label="Capacité de rémunération"
             value={eur(kpis.capaciteRemunerationMensuelle)}
-            hint="par mois, charges sociales comprises"
+            hint="par mois, rémunération nette"
             tone={kpis.capaciteRemunerationMensuelle < 0 ? 'negative' : 'neutral'}
-            info="Ce que l’activité peut consacrer chaque mois à votre rémunération, charges sociales comprises, sans puiser dans la trésorerie. Ce qui vous est déjà versé dans le résultat est réintégré, pour ne pas le compter deux fois."
+            info="Ce que vous pouvez vous verser chaque mois sans faire descendre votre trésorerie de fin d’année sous votre matelas de sécurité. Ce qui vous est déjà versé est compté, et le supplément tient compte des charges sociales qu’il entraînerait."
             calcul={{
-              formule: 'Capacité = (Cash généré + coût du dirigeant déjà déduit) ÷ 12',
+              formule: 'Capacité = (trésorerie fin d’année + rémunération déjà saisie − seuil minimal) ÷ 12',
               lignes: [
-                { label: 'Cash généré (CAF annuelle)', valeur: eur(kpis.cashflowGenere) },
-                { label: '+ Rémunération et charges du dirigeant déjà déduites', valeur: eur(coutDirigeant) },
-                { label: '÷ 12 mois', valeur: '' },
-                { label: '= Capacité mensuelle', valeur: eur(kpis.capaciteRemunerationMensuelle) },
+                { label: `Trésorerie prévue fin décembre${capRemu.apresFiscalite ? ' (après URSSAF, impôt, TVA)' : ''}`, valeur: eur(capRemu.soldeFinAnnee) },
+                { label: '+ Rémunération déjà saisie sur l’année', valeur: eur(capRemu.remuDejaSaisie) },
+                { label: `− Seuil minimal (${entrees.parametrage.moisSecuriteTresorerie} mois de charges)`, valeur: eur(capRemu.seuilMinimal) },
+                { label: '= Enveloppe annuelle', valeur: eur(capRemu.enveloppe) },
+                ...(capRemu.tauxCharges > 0
+                  ? [{ label: `Supplément ÷ ${(1 + capRemu.tauxCharges).toLocaleString('fr-FR')} (charges sociales)`, valeur: eur(capRemu.remuConcreteAnnuelle) }]
+                  : []),
+                { label: '÷ 12 mois = Capacité mensuelle', valeur: eur(capRemu.mensuelle) },
               ],
             }}
           />
