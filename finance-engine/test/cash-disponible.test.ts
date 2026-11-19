@@ -45,7 +45,7 @@ test('cash dispo — les salaires du résultat ne sont PAS comptés comme charge
   const cd = calculerCashDisponible(entrees, 10); // décembre à venir
   // Seule la rémunération est déduite (3000). Pas de ligne « charges fixes » (salaires non recomptés).
   assert.equal(cd.totalEngage, 3000);
-  assert.equal(cd.deductions.some((d) => d.libelle.includes('Charges fixes')), false);
+  assert.equal(cd.deductions.some((d) => d.libelle.startsWith('Charges')), false);
 });
 
 test('cash dispo — TVA à venir déduite (profil à l’IS)', () => {

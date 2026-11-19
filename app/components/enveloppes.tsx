@@ -61,9 +61,9 @@ export function CashDisponibleCard({ data }: { data: CashDisponible }) {
 
       <p className="mt-4 rounded-xl border border-navy/[0.08] bg-slate-50 px-3.5 py-2.5 text-xs leading-snug text-slate-700">
         {negatif ? (
-          <>Une fois toutes les échéances à venir provisionnées (TVA, URSSAF, impôts, rémunération, charges fixes) jusqu’à la fin de l’exercice, votre solde de fin de {mois} est déjà entièrement engagé : {eur(-data.cashDisponible)} manquent.</>
+          <>Une fois toutes les échéances à venir provisionnées (TVA, URSSAF, impôts, rémunération, charges) jusqu’à la fin de l’exercice, votre solde de fin de {mois} est déjà entièrement engagé : {eur(-data.cashDisponible)} manquent.</>
         ) : (
-          <>Sur {eur(data.soldeBancaire)} prévus en banque fin {mois}, {eur(data.totalEngage)} sont déjà dus d’ici la fin de l’exercice (TVA, URSSAF, impôts, rémunération, charges fixes). Il ne reste réellement que {eur(data.cashDisponible)} de libre.</>
+          <>Sur {eur(data.soldeBancaire)} prévus en banque fin {mois}, {eur(data.totalEngage)} sont déjà dus d’ici la fin de l’exercice (TVA, URSSAF, impôts, rémunération, charges). Il ne reste réellement que {eur(data.cashDisponible)} de libre.</>
         )}
       </p>
 

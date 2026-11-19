@@ -418,6 +418,22 @@ test('plan de trésorerie détaillé — les lignes par saisie redonnent exactem
   assert.equal(d.soldeApres![11], d.soldeFin[11] - ECHEANCIER_URSSAF.reduce((a, x) => a + x, 0));
 });
 
+test('cash disponible — « Charges à venir » = toutes les sorties prévues des mois suivants, hors rémunération', () => {
+  const b = { ...base(0, 3000), chargesFixes: [{ id: 'assu', libelle: 'Assurance déclarée', montant: 100 }] };
+  const e = fusionnerPrevisionnels(b, [
+    charge('loyer', 'Loyer', 1000, 0, { estFixe: true }), // 1 200 TTC / mois
+    charge('carbu', 'Carburant', 280, 11), // 336 TTC en décembre, ponctuelle
+    charge('zoe', 'Rémunération', 2500, 0, { estFixe: true, categorie: 'remunerationDirigeant', tauxTva: 0 }),
+    { id: 'divi', type: 'mouvement_bancaire', libelle: 'Dividendes', montantHt: 5000, tauxTva: 0, moisIndex: 11, sensCash: 'sortie' },
+  ]);
+  const cd = calculerCashDisponible(e, 10); // fin novembre : décembre à venir
+  const ligne = (l: string) => cd.deductions.find((d) => d.libelle === l)?.montant;
+  // 1 200 + 336 + 5 000 du plan, + 100 de charge fixe déclarée à part ; loyer saisi « fixe » pas recompté.
+  assert.equal(ligne('Charges à venir'), 6636);
+  assert.equal(ligne('Rémunération à venir'), 3000, 'objectif × 1 mois, la rémunération saisie n’est pas recomptée en charges');
+  assert.equal(cd.cashDisponible, cd.soldeBancaire - 6636 - 3000);
+});
+
 test('TVA à venir — une ligne saisie sans TVA n’en génère pas ; taux du dossier sur le reste', () => {
   const profil: ProfilFiscal = {
     statutJuridique: 'SAS_SASU',

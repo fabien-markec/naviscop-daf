@@ -64,6 +64,8 @@ export interface LignePnlMensuelle {
 export interface LigneCashMensuelle {
   encaissements: number;
   decaissements: number;
+  /** Part des décaissements qui rémunère le dirigeant (saisies). Optionnel. */
+  dontRemunerationDirigeant?: number;
 }
 
 /** Paramétrage financier du dossier (onglet Paramètres + section 12 du CdC). */

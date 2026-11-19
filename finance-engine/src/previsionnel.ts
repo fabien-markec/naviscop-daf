@@ -194,7 +194,10 @@ export function fusionnerPrevisionnels(
           if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + coutResultat(montant);
           if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
-          if (!sansTresorerie && p >= 0 && p <= 11) cash[p].decaissements += montant * coef;
+          if (!sansTresorerie && p >= 0 && p <= 11) {
+            cash[p].decaissements += montant * coef;
+            if (estRemuneration) cash[p].dontRemunerationDirigeant = (cash[p].dontRemunerationDirigeant ?? 0) + montant * coef;
+          }
         }
         break;
       }

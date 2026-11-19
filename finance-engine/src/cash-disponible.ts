@@ -4,7 +4,10 @@
  * Principe (retours Michael) : on part du solde bancaire PRÉVISIONNEL à la fin du mois en
  * cours, puis on retranche TOUTES les échéances certaines à venir jusqu'à la fin de
  * l'exercice — pas une moyenne mensuelle. Ce qui reste est le cash réellement disponible :
- *   solde fin de mois − (TVA + URSSAF + impôt + rémunération + charges fixes) des mois suivants.
+ *   solde fin de mois − (TVA + URSSAF + impôt + rémunération + charges) des mois suivants.
+ * « Charges à venir » = toutes les sorties prévues au plan de trésorerie des mois suivants
+ * (charges saisies ou importées, investissements, mensualités d'emprunt, opérations bancaires),
+ * hors rémunération du dirigeant qui a sa propre ligne.
  */
 import type { EntreesMoteur } from './types.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
@@ -182,19 +185,25 @@ export function calculerCashDisponible(
     }
   }
 
-  // Rémunération et charges fixes à venir (mensuel × nombre de mois restants).
-  // NB : on N'UTILISE PAS pnl.chargesFixesTotales (qui inclut les salaires/rému, déjà comptés
-  // dans la ligne « Rémunération à venir ») — uniquement les charges fixes déclarées / saisies « fixe ».
+  // Rémunération à venir : objectif mensuel × mois restants.
   const remuFutur = (p.objectifRemunerationMensuelle || 0) * nbMoisRestants;
-  const chargesFixesMensuel = (entrees.chargesFixes ?? []).reduce((acc, c) => acc + c.montant, 0);
-  const chargesFutur = chargesFixesMensuel * nbMoisRestants;
+  // Charges à venir : toutes les sorties du plan des mois suivants, hors rémunération du dirigeant
+  // (déjà sur sa ligne). S'y ajoutent les charges fixes déclarées à part (hors saisies), qui ne
+  // figurent pas dans le plan de trésorerie.
+  let chargesFutur = 0;
+  for (let m = moisRef + 1; m <= 11; m++) {
+    const c = entrees.cash[m];
+    chargesFutur += Math.max(0, c.decaissements - (c.dontRemunerationDirigeant ?? 0));
+  }
+  const chargesFixesDeclarees = (entrees.chargesFixes ?? []).filter((c) => c.origine !== 'saisie').reduce((acc, c) => acc + c.montant, 0);
+  chargesFutur += chargesFixesDeclarees * nbMoisRestants;
 
   const deductions: LigneCashDisponible[] = [
     { libelle: 'TVA à venir', montant: r(tvaFutur), saisi: false },
     { libelle: 'URSSAF / charges sociales à venir', montant: r(urssafFutur), saisi: false },
     { libelle: 'Impôts à venir', montant: r(impotFutur), saisi: false },
     { libelle: 'Rémunération à venir', montant: r(remuFutur), saisi: false },
-    { libelle: 'Charges fixes à venir', montant: r(chargesFutur), saisi: false },
+    { libelle: 'Charges à venir', montant: r(chargesFutur), saisi: false },
   ].filter((d) => d.montant !== 0);
 
   const totalEngage = deductions.reduce((acc, d) => acc + d.montant, 0);
