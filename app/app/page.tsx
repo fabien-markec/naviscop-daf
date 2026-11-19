@@ -231,7 +231,7 @@ export default function DashboardPage() {
           <KpiCard
             label="Seuil de rentabilité"
             value={eur(kpis.seuilRentabilite)}
-            hint="CA à atteindre"
+            hint="CA à atteindre pour être rentable"
             info="Le chiffre d’affaires minimum à réaliser pour couvrir toutes vos charges. En dessous, vous perdez de l’argent ; au-dessus, vous en gagnez."
             calcul={{
               formule: 'Seuil = Charges fixes ÷ taux de marge',
@@ -298,9 +298,15 @@ export default function DashboardPage() {
           <KpiCard
             label="Mois de tréso d’avance"
             value={kpis.moisTresorerieAvance.toFixed(1)}
-            hint="matelas de sécurité"
-            tone={kpis.moisTresorerieAvance < 2 ? 'warning' : 'positive'}
-            info="Combien de mois de charges vous pourriez tenir avec la trésorerie actuelle, sans aucune rentrée d’argent. En dessous de 2, la marge de sécurité est mince."
+            hint={`objectif : ${entrees.parametrage.moisSecuriteTresorerie} mois (paramétrage)${kpis.moisTresorerieAvance >= entrees.parametrage.moisSecuriteTresorerie ? ' · atteint' : ''}`}
+            tone={
+              kpis.moisTresorerieAvance < 1
+                ? 'negative'
+                : kpis.moisTresorerieAvance < entrees.parametrage.moisSecuriteTresorerie
+                  ? 'warning'
+                  : 'positive'
+            }
+            info={`Combien de mois de charges vous pourriez tenir avec la trésorerie actuelle, sans aucune rentrée d’argent. Objectif (matelas de sécurité du paramétrage) : ${entrees.parametrage.moisSecuriteTresorerie} mois. Vert : atteint ; orange : en dessous ; rouge : moins d’un mois.`}
           />
         </div>
       </div>
