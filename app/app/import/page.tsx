@@ -50,7 +50,8 @@ export default function ImportPage() {
       if (mode === 'balance') {
         const lignes = parseBalance(contenu);
         if (lignes.length === 0) return { statut: 'erreur', message: 'Aucune ligne de compte lisible dans cette balance.' };
-        const { entrees } = entreesMoteurDepuisBalance(contenu, { objectifCaAnnuel: 200000 }, cumulee ? moisArrete : 11);
+        // Pas d'objectif de CA inventé : il se renseigne dans le paramétrage (0 = non défini).
+        const { entrees } = entreesMoteurDepuisBalance(contenu, { objectifCaAnnuel: 0 }, cumulee ? moisArrete : 11);
         return {
           statut: 'ok',
           tdb: calculerTableauDeBord(entrees),
@@ -62,7 +63,7 @@ export default function ImportPage() {
       }
       const ecritures = parseFec(contenu);
       if (ecritures.length === 0) return { statut: 'erreur', message: 'Aucune écriture lisible dans ce fichier.' };
-      const { entrees, annee } = entreesMoteurDepuisFec(contenu, { objectifCaAnnuel: 200000 });
+      const { entrees, annee } = entreesMoteurDepuisFec(contenu, { objectifCaAnnuel: 0 });
       const maintenant = new Date();
       const diagnostic = diagnostiquerFec(ecritures, { annee: maintenant.getFullYear(), moisIndex: maintenant.getMonth() });
       return { statut: 'ok', tdb: calculerTableauDeBord(entrees), entrees, diagnostic, annee, nb: ecritures.length };
@@ -77,18 +78,22 @@ export default function ImportPage() {
     router.push('/');
   };
 
-  const onFichier = (f: File | undefined) => {
+  const onFichier = async (f: File | undefined) => {
     if (!f) return;
     setNomFichier(f.name.replace(/\.[^.]+$/, ''));
-    const reader = new FileReader();
-    reader.onload = () => setContenu(String(reader.result ?? ''));
-    reader.readAsText(f, 'utf-8');
+    // Beaucoup de logiciels comptables exportent le FEC en Windows-1252 (ANSI) : lu en UTF-8, les
+    // accents deviennent des caractères de remplacement (U+FFFD). Dans ce cas, on relit en windows-1252.
+    const octets = await f.arrayBuffer();
+    let texte = new TextDecoder('utf-8').decode(octets);
+    if (texte.includes('\uFFFD')) texte = new TextDecoder('windows-1252').decode(octets);
+    setContenu(texte);
   };
 
   const activer = () => {
     if (resultat.statut !== 'ok') return;
     const nom = nomFichier || `${mode === 'fec' ? 'Import FEC' : 'Import balance'} ${resultat.annee}`;
-    activerDossier(nom, resultat.entrees);
+    // FEC : l'année du fichier devient l'exercice du dossier. Balance : année inconnue (à renseigner).
+    activerDossier(nom, resultat.entrees, mode === 'fec' ? resultat.annee : 0);
     router.push('/');
   };
 

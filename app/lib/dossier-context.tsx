@@ -138,7 +138,11 @@ interface DossierContextValue {
   ouvrirDossier: (id: string) => void;
   ajouterDossier: (nom: string, entreesBase: EntreesMoteur, metier?: string) => void;
   supprimerDossier: (id: string) => void;
-  activerDossier: (nom: string, entreesBase: EntreesMoteur) => void;
+  /**
+   * Crée un dossier à partir d'un import et bascule dessus. `exercice` : année du fichier (FEC),
+   * enregistrée comme exercice avec une date de bilan au 31/12 ; 0 si inconnue (balance).
+   */
+  activerDossier: (nom: string, entreesBase: EntreesMoteur, exercice?: number) => void;
   majParametrage: (patch: Partial<ParametrageFinancier>) => void;
   /** Corrige le réalisé d'un mois à la main (factures manquantes, compte pas à jour). */
   majReelMois: (moisIndex: number, patch: Partial<LignePnlMensuelle>) => void;
@@ -384,16 +388,19 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         });
       },
 
-      activerDossier: async (nom, entreesBase) => {
+      activerDossier: async (nom, entreesBase, exercice = 0) => {
         const clot = dernierMoisActif(entreesBase);
+        // Année du fichier = exercice du dossier (investissements, mois en cours), bilan au 31/12.
+        const annee = exercice > 0 ? exercice : 0;
+        const dateBilan = annee ? `${annee}-12-31` : '';
         let id: string;
         try {
-          id = supabaseConfigured ? await creerDossier(nom, entreesBase, '', clot) : crypto.randomUUID();
+          id = supabaseConfigured ? await creerDossier(nom, entreesBase, '', clot, dateBilan, annee) : crypto.randomUUID();
         } catch (e) {
           echec('Création du dossier échouée')(e);
           return;
         }
-        ajouterAuWorkspace({ id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 });
+        ajouterAuWorkspace({ id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan, exercice: annee });
       },
 
       majParametrage: (patch) => {
