@@ -11,7 +11,7 @@ import { CashDisponibleCard } from '@/components/enveloppes';
 import { ProjectionFiscale } from '@/components/projection-fiscale';
 
 export default function TresoreriePage() {
-  const { tableauDeBord, entrees, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel } = useDossier();
+  const { tableauDeBord, entrees, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, moisRef, vuePeriode } = useDossier();
   const { tresorerie, cashDisponible } = tableauDeBord;
   const [projOuverte, setProjOuverte] = useState(false);
 
@@ -86,7 +86,13 @@ export default function TresoreriePage() {
                 const critique = critiquePertinent && i === tresorerie.moisCritiqueIndex;
                 const tf = tresoFiscale?.parMois[i];
                 return (
-                  <tr key={i} className={critique ? 'bg-rose-50' : ''}>
+                  <tr
+                    key={i}
+                    className={
+                      critique ? 'bg-rose-50' : vuePeriode !== 'annee' && i === moisRef ? 'bg-brand/[0.10] font-semibold [&>td:first-child]:text-brand' : ''
+                    }
+                    title={vuePeriode !== 'annee' && i === moisRef ? 'Mois sur lequel vous vous situez' : undefined}
+                  >
                     <td className="font-medium text-slate-800">{MOIS[i]}</td>
                     <td className="num text-slate-700">{eur(m.soldeDebut)}</td>
                     <td className="num text-emerald-600">{eur(m.encaissements)}</td>

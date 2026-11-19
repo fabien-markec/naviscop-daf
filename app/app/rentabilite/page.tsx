@@ -410,7 +410,7 @@ export default function RentabilitePage() {
         return (
           <td
             key={i}
-            className={`px-1.5 py-1 text-right ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : o.modifie?.(i) ? 'font-medium text-brand' : 'text-slate-600'}`}
+            className={`px-1.5 py-1 text-right ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : o.modifie?.(i) ? 'font-medium text-brand' : 'text-slate-600'} ${!finAnnee && i === moisRef ? 'bg-brand/[0.12]' : ''}`}
           >
             {o.saisir && !ferme ? (
               <CelluleSaisie valeur={v} onValider={(nv) => o.saisir!(i, nv)} titre={`${MOIS[i]} : cliquez pour modifier ce mois seulement`}>
@@ -607,9 +607,15 @@ export default function RentabilitePage() {
                 {MOIS_COURT.map((m, i) => (
                   <th
                     key={m}
-                    className={`px-1.5 pb-2.5 pt-2 text-right font-semibold ${!finAnnee && i === moisRef ? 'text-brand' : !finAnnee && i > moisRef ? 'text-slate-400' : ''}`}
+                    className={`px-1.5 pb-2.5 pt-2 text-right font-semibold ${
+                      !finAnnee && i === moisRef ? 'rounded-t-xl bg-brand/[0.12]' : !finAnnee && i > moisRef ? 'text-slate-400' : ''
+                    }`}
                   >
-                    {m}
+                    {!finAnnee && i === moisRef ? (
+                      <span className="rounded-full bg-brand px-1.5 py-0.5 text-white shadow-[0_2px_8px_-2px_rgba(0,98,184,0.5)]">{m}</span>
+                    ) : (
+                      m
+                    )}
                   </th>
                 ))}
                 {!finAnnee && (
@@ -673,7 +679,12 @@ export default function RentabilitePage() {
                         // Mois après le mois de référence : encore à venir, en plus clair.
                         const aVenir = !finAnnee && i > moisRef;
                         return (
-                          <td key={i} className={`${trait} ${vertical} ${tailleCumul} px-1.5 text-right ${aVenir ? 'opacity-50' : ''} ${l.fort ? 'font-semibold' : ''} ${couleur(v)}`}>
+                          <td
+                            key={i}
+                            className={`${trait} ${vertical} ${tailleCumul} px-1.5 text-right ${aVenir ? 'opacity-50' : ''} ${l.fort ? 'font-semibold' : ''} ${couleur(v)} ${
+                              !finAnnee && i === moisRef ? `bg-brand/[0.12] font-semibold ${derniere ? 'rounded-b-xl' : ''}` : ''
+                            }`}
+                          >
                             {editable ? (
                               <CelluleSaisie valeur={v} onValider={(nv) => saisirMontant(l, i, nv)} titre={`${l.label} · ${MOIS[i]} : cliquez pour saisir le montant`}>
                                 {montant(v)}

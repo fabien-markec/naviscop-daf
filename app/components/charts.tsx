@@ -98,9 +98,10 @@ export function TresorerieRentabiliteChart({
         {moisRepere && (
           <ReferenceLine
             x={moisRepere}
-            stroke="rgba(0,4,40,0.35)"
-            strokeDasharray="3 3"
-            label={{ value: moisRepere, position: 'top', fill: 'rgba(0,4,40,0.55)', fontSize: 11 }}
+            stroke={C.brand}
+            strokeWidth={2}
+            strokeOpacity={0.55}
+            label={{ value: moisRepere, position: 'top', fill: C.brand, fontSize: 11, fontWeight: 700 }}
           />
         )}
         <Legend {...legendProps} />
@@ -151,9 +152,10 @@ export function ResultatChart({
         {moisRepere && (
           <ReferenceLine
             x={moisRepere}
-            stroke="rgba(0,4,40,0.35)"
-            strokeDasharray="3 3"
-            label={{ value: moisRepere, position: 'top', fill: 'rgba(0,4,40,0.55)', fontSize: 11 }}
+            stroke={C.brand}
+            strokeWidth={2}
+            strokeOpacity={0.55}
+            label={{ value: moisRepere, position: 'top', fill: C.brand, fontSize: 11, fontWeight: 700 }}
           />
         )}
         <Legend {...legendProps} />
