@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   calculerTableauDeBord,
   preparerEntreesDossier,
@@ -199,7 +199,16 @@ const DossierContext = createContext<DossierContextValue | null>(null);
 export function DossierProvider({ children }: { children: React.ReactNode }) {
   // Mode connecté : on part d'un workspace vide. Les dossiers de démo ne doivent jamais
   // s'afficher pendant le chargement, ni rester (et recevoir des saisies) s'il échoue.
-  const [ws, setWs] = useState<Workspace>(() => (supabaseConfigured ? workspaceVide() : defautWorkspace()));
+  const [ws, setWsEtat] = useState<Workspace>(() => (supabaseConfigured ? workspaceVide() : defautWorkspace()));
+  // Copie toujours à jour du workspace. Toutes les modifications passent par majWs, qui la met
+  // à jour tout de suite : une action lancée après un await, ou juste après une autre dans le même
+  // clic, lit l'état réel et non celui du dernier rendu.
+  const wsRef = useRef(ws);
+  const majWs = (fn: (s: Workspace) => Workspace) => {
+    const suivant = fn(wsRef.current);
+    wsRef.current = suivant;
+    setWsEtat(suivant);
+  };
   const [chargement, setChargement] = useState<boolean>(supabaseConfigured);
   const [erreurChargement, setErreurChargement] = useState<string | null>(null);
   // Mode démo : tant que le localStorage n'a pas été relu, on n'y écrit rien (sinon le
@@ -217,7 +226,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         const [dossiers, role] = await Promise.all([chargerDossiers(), chargerRoleUtilisateur()]);
         // Un client (accès invité) est verrouillé sur son dossier : sélection auto, pas de choix multiple.
         const actifId = role === 'client' && dossiers.length > 0 ? dossiers[0].id : '';
-        if (!annule) setWs({ role, dossiers, actifId });
+        if (!annule) majWs(() => ({ role, dossiers, actifId }));
       } catch (e) {
         console.error('Chargement des dossiers échoué', e);
         if (!annule) setErreurChargement(messageErreur(e));
@@ -238,7 +247,8 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       if (brut) {
         const parsed = JSON.parse(brut) as Partial<Workspace>;
         if (parsed.dossiers && parsed.dossiers.length > 0 && parsed.actifId) {
-          setWs({ role: parsed.role ?? 'daf', dossiers: parsed.dossiers, actifId: parsed.actifId });
+          const restaureWs: Workspace = { role: parsed.role ?? 'daf', dossiers: parsed.dossiers, actifId: parsed.actifId };
+          majWs(() => restaureWs);
         }
       }
     } catch {
@@ -257,8 +267,13 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     }
   }, [ws, restaure]);
 
-  const majActif = (fn: (d: DossierEntry) => DossierEntry) =>
-    setWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (d.id === s.actifId ? fn(d) : d)) }));
+  /** Met à jour UN dossier précis (et pas « le dossier actif du moment », qui a pu changer). */
+  const majDossier = (id: string, fn: (d: DossierEntry) => DossierEntry) =>
+    majWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (d.id === id ? fn(d) : d)) }));
+  /** Id du dossier actif à l'instant de l'action (à capturer AVANT tout await). */
+  const idActif = () => wsRef.current.actifId;
+  const ajouterAuWorkspace = (entree: DossierEntry) =>
+    majWs((s) => ({ ...s, dossiers: [...s.dossiers, entree], actifId: entree.id }));
 
   const value = useMemo<DossierContextValue>(() => {
     const actif = ws.dossiers.find((d) => d.id === ws.actifId) ?? null;
@@ -274,7 +289,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
 
     return {
       role: ws.role,
-      setRole: (role) => setWs((s) => ({ ...s, role })),
+      setRole: (role) => majWs((s) => ({ ...s, role })),
       dossiers: ws.dossiers,
       actifId: actif ? actif.id : '',
       nom: actif ? actif.nom : '',
@@ -302,17 +317,12 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       chargement,
       erreurChargement,
       connecte: supabaseConfigured,
-      ouvrirDossier: (id) => setWs((s) => ({ ...s, actifId: id })),
+      ouvrirDossier: (id) => majWs((s) => ({ ...s, actifId: id })),
 
       ajouterDossier: async (nom, entreesBase, metier = '') => {
         const clot = dernierMoisActif(entreesBase);
-        if (supabaseConfigured) {
-          const id = await creerDossier(nom, entreesBase, metier, clot);
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier, entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 }], actifId: id }));
-        } else {
-          const id = crypto.randomUUID();
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier, entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 }], actifId: id }));
-        }
+        const id = supabaseConfigured ? await creerDossier(nom, entreesBase, metier, clot) : crypto.randomUUID();
+        ajouterAuWorkspace({ id, nom, metier, entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 });
       },
 
       supprimerDossier: async (id) => {
@@ -324,112 +334,113 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
             return;
           }
         }
-        setWs((s) => {
+        // Le dossier supprimé quitte toujours l'état, même s'il était le dernier.
+        majWs((s) => {
           const restants = s.dossiers.filter((d) => d.id !== id);
-          if (restants.length === 0) return s;
-          return { ...s, dossiers: restants, actifId: s.actifId === id ? restants[0].id : s.actifId };
+          const actifId = s.actifId === id ? (restants[0]?.id ?? '') : s.actifId;
+          return { ...s, dossiers: restants, actifId };
         });
       },
 
       activerDossier: async (nom, entreesBase) => {
         const clot = dernierMoisActif(entreesBase);
-        if (supabaseConfigured) {
-          const id = await creerDossier(nom, entreesBase, '', clot);
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 }], actifId: id }));
-        } else {
-          const id = crypto.randomUUID();
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 }], actifId: id }));
-        }
+        const id = supabaseConfigured ? await creerDossier(nom, entreesBase, '', clot) : crypto.randomUUID();
+        ajouterAuWorkspace({ id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 });
       },
 
       majParametrage: (patch) => {
-        majActif((d) => ({ ...d, entreesBase: { ...d.entreesBase, parametrage: { ...d.entreesBase.parametrage, ...patch } } }));
-        if (supabaseConfigured) majParametrageDb(ws.actifId, patch).catch((e) => console.error('MAJ paramétrage échouée', e));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, parametrage: { ...d.entreesBase.parametrage, ...patch } } }));
+        if (supabaseConfigured) majParametrageDb(id, patch).catch((e) => console.error('MAJ paramétrage échouée', e));
       },
 
       majReelMois: (moisIndex, patch) => {
-        majActif((d) => ({
+        const id = idActif();
+        majDossier(id, (d) => ({
           ...d,
           entreesBase: {
             ...d.entreesBase,
             pnl: d.entreesBase.pnl.map((m, i) => (i === moisIndex ? { ...m, ...patch } : m)),
           },
         }));
-        if (supabaseConfigured) majPnlMoisDb(ws.actifId, moisIndex, patch).catch((e) => console.error('MAJ réalisé échouée', e));
+        if (supabaseConfigured) majPnlMoisDb(id, moisIndex, patch).catch((e) => console.error('MAJ réalisé échouée', e));
       },
 
       majCashMois: (moisIndex, patch) => {
-        majActif((d) => ({
+        const id = idActif();
+        majDossier(id, (d) => ({
           ...d,
           entreesBase: {
             ...d.entreesBase,
             cash: d.entreesBase.cash.map((m, i) => (i === moisIndex ? { ...m, ...patch } : m)),
           },
         }));
-        if (supabaseConfigured) majCashMoisDb(ws.actifId, moisIndex, patch).catch((e) => console.error('MAJ trésorerie échouée', e));
+        if (supabaseConfigured) majCashMoisDb(id, moisIndex, patch).catch((e) => console.error('MAJ trésorerie échouée', e));
       },
 
       majCreances: (montant) => {
-        majActif((d) => ({ ...d, entreesBase: { ...d.entreesBase, creancesClients: montant } }));
-        if (supabaseConfigured) majCreancesDb(ws.actifId, montant).catch((e) => console.error('MAJ créances échouée', e));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, creancesClients: montant } }));
+        if (supabaseConfigured) majCreancesDb(id, montant).catch((e) => console.error('MAJ créances échouée', e));
       },
 
       avancerDossierCumule: (contenuBalance, moisArrete) => {
-        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
+        const id = idActif();
+        const actifCourant = wsRef.current.dossiers.find((d) => d.id === id);
         if (!actifCourant) return;
         const maj = appliquerBalanceCumulee(actifCourant.entreesBase, contenuBalance, moisArrete);
-        majActif((d) => ({ ...d, entreesBase: maj, moisClotureIndex: moisArrete }));
-        if (supabaseConfigured) avancerDossierDb(ws.actifId, maj, moisArrete).catch((e) => console.error('Avancement balance cumulée échoué', e));
+        majDossier(id, (d) => ({ ...d, entreesBase: maj, moisClotureIndex: moisArrete }));
+        if (supabaseConfigured) avancerDossierDb(id, maj, moisArrete).catch((e) => console.error('Avancement balance cumulée échoué', e));
       },
 
       majMoisCloture: (moisClotureIndex) => {
-        majActif((d) => ({ ...d, moisClotureIndex }));
-        if (supabaseConfigured) majMoisClotureDb(ws.actifId, moisClotureIndex).catch((e) => console.error('MAJ clôture échouée', e));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, moisClotureIndex }));
+        if (supabaseConfigured) majMoisClotureDb(id, moisClotureIndex).catch((e) => console.error('MAJ clôture échouée', e));
       },
 
       majDateBilan: (dateBilan) => {
+        const id = idActif();
         const annee = Number((dateBilan || '').slice(0, 4)) || 0;
-        majActif((d) => ({ ...d, dateBilan, exercice: annee }));
-        if (supabaseConfigured) majDateBilanDb(ws.actifId, dateBilan, annee).catch((e) => console.error('MAJ date de bilan échouée', e));
+        majDossier(id, (d) => ({ ...d, dateBilan, exercice: annee }));
+        if (supabaseConfigured) majDateBilanDb(id, dateBilan, annee).catch((e) => console.error('MAJ date de bilan échouée', e));
       },
 
       majProfilFiscal: (profil) => {
-        majActif((d) => ({ ...d, entreesBase: { ...d.entreesBase, profilFiscal: profil } }));
-        if (supabaseConfigured) majProfilFiscalDb(ws.actifId, profil).catch((e) => console.error('MAJ profil fiscal échouée', e));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, profilFiscal: profil } }));
+        if (supabaseConfigured) majProfilFiscalDb(id, profil).catch((e) => console.error('MAJ profil fiscal échouée', e));
       },
 
       renommerDossier: (nomDossier) => {
         // Le nom est celui du client : on renomme tous ses exercices.
-        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
+        const { dossiers, actifId } = wsRef.current;
+        const actifCourant = dossiers.find((d) => d.id === actifId);
         const base = actifCourant ? actifCourant.nom.replace(/\s+\d{4}$/, '').trim() : '';
-        const ids = ws.dossiers.filter((d) => d.id === ws.actifId || (base && d.nom.replace(/\s+\d{4}$/, '').trim() === base)).map((d) => d.id);
-        setWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (ids.includes(d.id) ? { ...d, nom: nomDossier } : d)) }));
+        const ids = dossiers.filter((d) => d.id === actifId || (base && d.nom.replace(/\s+\d{4}$/, '').trim() === base)).map((d) => d.id);
+        majWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (ids.includes(d.id) ? { ...d, nom: nomDossier } : d)) }));
         if (supabaseConfigured) for (const id of ids) renommerDossierDb(id, nomDossier).catch((e) => console.error('Renommage dossier échoué', e));
       },
 
       creerDossierVierge: async (nomDossier, profil, dateBilan) => {
         const annee = Number((dateBilan || '').slice(0, 4)) || 0;
         const base: EntreesMoteur = { ...entreesVides(), profilFiscal: profil };
-        if (supabaseConfigured) {
-          const id = await creerDossier(nomDossier, base, '', -1, dateBilan, annee);
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom: nomDossier, metier: '', entreesBase: base, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan, exercice: annee }], actifId: id }));
-        } else {
-          const id = crypto.randomUUID();
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom: nomDossier, metier: '', entreesBase: base, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan, exercice: annee }], actifId: id }));
-        }
+        const id = supabaseConfigured ? await creerDossier(nomDossier, base, '', -1, dateBilan, annee) : crypto.randomUUID();
+        ajouterAuWorkspace({ id, nom: nomDossier, metier: '', entreesBase: base, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan, exercice: annee });
       },
 
       creerExerciceSuivant: async () => {
-        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
+        const { dossiers, actifId } = wsRef.current;
+        const actifCourant = dossiers.find((d) => d.id === actifId);
         if (!actifCourant || !actifCourant.dateBilan) return;
         const anneeN = actifCourant.exercice || Number(actifCourant.dateBilan.slice(0, 4)) || 0;
         const anneeSuiv = anneeN + 1;
         const dateSuiv = `${anneeSuiv}${actifCourant.dateBilan.slice(4)}`;
         // Déjà créé ? On bascule simplement dessus.
         const nomBase = actifCourant.nom.replace(/\s+\d{4}$/, '').trim();
-        const existant = ws.dossiers.find((d) => d.nom.replace(/\s+\d{4}$/, '').trim() === nomBase && d.exercice === anneeSuiv);
+        const existant = dossiers.find((d) => d.nom.replace(/\s+\d{4}$/, '').trim() === nomBase && d.exercice === anneeSuiv);
         if (existant) {
-          setWs((s) => ({ ...s, actifId: existant.id }));
+          majWs((s) => ({ ...s, actifId: existant.id }));
           return;
         }
         // Nouvel exercice : structure vide, on conserve le paramétrage et le solde de clôture N comme solde d'ouverture.
@@ -442,82 +453,92 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         };
         // Même client : l'exercice N+1 garde le nom du client (l'année se choisit dans « Exercice »).
         const nom = nomBase;
-        if (supabaseConfigured) {
-          const id = await creerDossier(nom, nouvelles, actifCourant.metier, -1, dateSuiv, anneeSuiv);
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier: actifCourant.metier, entreesBase: nouvelles, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv }], actifId: id }));
-        } else {
-          const id = crypto.randomUUID();
-          setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier: actifCourant.metier, entreesBase: nouvelles, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv }], actifId: id }));
-        }
+        const id = supabaseConfigured
+          ? await creerDossier(nom, nouvelles, actifCourant.metier, -1, dateSuiv, anneeSuiv)
+          : crypto.randomUUID();
+        ajouterAuWorkspace({ id, nom, metier: actifCourant.metier, entreesBase: nouvelles, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv });
       },
 
       ajouterChargeFixe: (charge) => {
-        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
+        const id = idActif();
+        const actifCourant = wsRef.current.dossiers.find((d) => d.id === id);
         const liste = [...(actifCourant?.entreesBase.chargesFixes ?? []), { ...charge, id: crypto.randomUUID() }];
-        majActif((d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
-        if (supabaseConfigured) majChargesFixesDb(ws.actifId, liste).catch((e) => console.error('Ajout charge fixe échoué', e));
+        majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
+        if (supabaseConfigured) majChargesFixesDb(id, liste).catch((e) => console.error('Ajout charge fixe échoué', e));
       },
 
-      supprimerChargeFixe: (id) => {
-        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
-        const liste = (actifCourant?.entreesBase.chargesFixes ?? []).filter((c) => c.id !== id);
-        majActif((d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
-        if (supabaseConfigured) majChargesFixesDb(ws.actifId, liste).catch((e) => console.error('Suppression charge fixe échouée', e));
+      supprimerChargeFixe: (idCharge) => {
+        const id = idActif();
+        const actifCourant = wsRef.current.dossiers.find((d) => d.id === id);
+        const liste = (actifCourant?.entreesBase.chargesFixes ?? []).filter((c) => c.id !== idCharge);
+        majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
+        if (supabaseConfigured) majChargesFixesDb(id, liste).catch((e) => console.error('Suppression charge fixe échouée', e));
       },
 
       ajouterPrevisionnel: async (mv) => {
+        // Id capturé AVANT l'await : si l'utilisateur change d'exercice pendant l'insertion, la
+        // ligne reste rattachée au dossier où elle a été saisie.
+        const id = idActif();
+        if (!id) return;
         if (supabaseConfigured) {
           try {
-            const cree = await ajouterPrevisionnelDb(ws.actifId, mv);
-            majActif((d) => ({ ...d, previsionnels: [cree, ...d.previsionnels] }));
+            const cree = await ajouterPrevisionnelDb(id, mv);
+            majDossier(id, (d) => ({ ...d, previsionnels: [cree, ...d.previsionnels] }));
           } catch (e) {
             console.error('Ajout prévisionnel échoué', e);
           }
         } else {
-          majActif((d) => ({ ...d, previsionnels: [{ ...mv, id: crypto.randomUUID() }, ...d.previsionnels] }));
+          majDossier(id, (d) => ({ ...d, previsionnels: [{ ...mv, id: crypto.randomUUID() }, ...d.previsionnels] }));
         }
       },
 
       majPrevisionnel: (idmv, patch) => {
-        majActif((d) => ({ ...d, previsionnels: d.previsionnels.map((m) => (m.id === idmv ? { ...m, ...patch } : m)) }));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, previsionnels: d.previsionnels.map((m) => (m.id === idmv ? { ...m, ...patch } : m)) }));
         if (supabaseConfigured) majPrevisionnelDb(idmv, patch).catch((e) => console.error('MAJ prévisionnel échouée', e));
       },
 
       supprimerPrevisionnel: (idmv) => {
-        majActif((d) => ({ ...d, previsionnels: d.previsionnels.filter((m) => m.id !== idmv) }));
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, previsionnels: d.previsionnels.filter((m) => m.id !== idmv) }));
         if (supabaseConfigured) supprimerPrevisionnelDb(idmv).catch((e) => console.error('Suppression prévisionnel échouée', e));
       },
 
       ajouterAction: async (a) => {
+        const id = idActif();
+        if (!id) return;
         if (supabaseConfigured) {
           try {
-            const cree = await ajouterActionDb(ws.actifId, a);
-            majActif((d) => ({ ...d, planActions: [cree, ...(d.planActions ?? [])] }));
+            const cree = await ajouterActionDb(id, a);
+            majDossier(id, (d) => ({ ...d, planActions: [cree, ...(d.planActions ?? [])] }));
           } catch (e) {
             console.error('Ajout action échoué', e);
           }
         } else {
-          majActif((d) => ({ ...d, planActions: [{ ...a, id: crypto.randomUUID(), statut: 'a_faire' }, ...(d.planActions ?? [])] }));
+          majDossier(id, (d) => ({ ...d, planActions: [{ ...a, id: crypto.randomUUID(), statut: 'a_faire' }, ...(d.planActions ?? [])] }));
         }
       },
 
-      majStatutAction: (id, statut) => {
-        majActif((d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === id ? { ...i, statut } : i)) }));
-        if (supabaseConfigured) majStatutActionDb(id, statut).catch((e) => console.error('MAJ statut action échouée', e));
+      majStatutAction: (idAction, statut) => {
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === idAction ? { ...i, statut } : i)) }));
+        if (supabaseConfigured) majStatutActionDb(idAction, statut).catch((e) => console.error('MAJ statut action échouée', e));
       },
 
-      majAction: (id, patch) => {
-        majActif((d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
-        if (supabaseConfigured) majActionDb(id, patch).catch((e) => console.error('MAJ action échouée', e));
+      majAction: (idAction, patch) => {
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === idAction ? { ...i, ...patch } : i)) }));
+        if (supabaseConfigured) majActionDb(idAction, patch).catch((e) => console.error('MAJ action échouée', e));
       },
 
-      supprimerAction: (id) => {
-        majActif((d) => ({ ...d, planActions: (d.planActions ?? []).filter((i) => i.id !== id) }));
-        if (supabaseConfigured) supprimerActionDb(id).catch((e) => console.error('Suppression action échouée', e));
+      supprimerAction: (idAction) => {
+        const id = idActif();
+        majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).filter((i) => i.id !== idAction) }));
+        if (supabaseConfigured) supprimerActionDb(idAction).catch((e) => console.error('Suppression action échouée', e));
       },
 
       reinitialiser: () => {
-        if (!supabaseConfigured) setWs(defautWorkspace());
+        if (!supabaseConfigured) majWs(() => defautWorkspace());
       },
 
       deconnexion: () => {
