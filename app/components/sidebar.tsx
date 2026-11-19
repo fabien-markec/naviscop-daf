@@ -16,6 +16,7 @@ import {
   Users,
   Coins,
   Building2,
+  CalendarClock,
   FilePlus,
   Menu,
   X,
@@ -31,6 +32,7 @@ const IMPORT = { href: '/import', label: 'Import FEC / balance', icon: Upload };
 const MODULES = [
   { href: '/', label: 'Tableau de bord', icon: LayoutDashboard },
   { href: '/tresorerie', label: 'Plan de trésorerie', icon: Wallet },
+  { href: '/urssaf', label: 'Échéancier URSSAF', icon: CalendarClock },
   { href: '/rentabilite', label: 'Rentabilité', icon: TrendingUp },
   { href: '/investissements', label: 'Investissements', icon: Building2 },
   { href: '/remuneration', label: 'Capacité de rémunération', icon: Coins },
