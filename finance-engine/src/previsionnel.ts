@@ -66,6 +66,23 @@ export interface MouvementPrevisionnel {
   delaiPaiementJours?: number;
   /** Pour un mouvement bancaire hors compte de résultat : sens du flux de trésorerie. */
   sensCash?: 'entree' | 'sortie';
+  /**
+   * Charge : montant HT propre à un mois (index 0-11), qui remplace le montant de base ce mois-là
+   * (ex. assurance à 70 €/mois qui passe à 80 € en novembre). `null` ou absent = montant de base.
+   */
+  montantsMois?: (number | null)[];
+}
+
+/**
+ * Montant HT d'une charge saisie pour un mois : le montant propre à ce mois s'il a été modifié,
+ * sinon le montant de base (chaque mois dès le mois de départ si la charge est fixe, une seule
+ * fois sinon).
+ */
+export function montantSaisieMois(mv: MouvementPrevisionnel, mois: number): number {
+  const propre = mv.montantsMois?.[mois];
+  if (propre !== undefined && propre !== null) return propre;
+  if (mv.estFixe) return mois >= mv.moisIndex ? mv.montantHt : 0;
+  return mois === mv.moisIndex ? mv.montantHt : 0;
 }
 
 /** Convertit un délai de paiement (jours) en décalage de mois pour le décaissement. */
@@ -108,22 +125,24 @@ export function fusionnerPrevisionnels(
         const cat = categoriePnl(catSaisie);
         const estRemuneration = catSaisie === 'remunerationDirigeant';
         // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt, même si un taux a été saisi.
-        const decaissement = CATEGORIES_SANS_TVA.has(catSaisie) ? mv.montantHt : ttc;
+        const sansTva = CATEGORIES_SANS_TVA.has(catSaisie);
         const dec = decalageMois(mv.delaiPaiementJours);
         // La rémunération du dirigeant a sa propre ligne « Rémunération à venir » : pas dans les charges fixes.
         const compteCommeFixe = !!mv.estFixe && !estRemuneration;
         if (compteCommeFixe && i > moisClotureIndex) {
           chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: mv.montantHt, origine: 'saisie' });
         }
-        // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre.
-        const moisApplication = mv.estFixe ? Array.from({ length: 12 - i }, (_, k) => i + k) : [i];
-        for (const m of moisApplication) {
+        // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre,
+        // avec le montant propre au mois quand il a été modifié dans le tableau.
+        for (let m = 0; m < 12; m++) {
           if (m <= moisClotureIndex) continue;
-          pnl[m][cat] += mv.montantHt;
-          if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + mv.montantHt;
-          if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + mv.montantHt;
+          const montant = montantSaisieMois(mv, m);
+          if (montant === 0) continue;
+          pnl[m][cat] += montant;
+          if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + montant;
+          if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
-          if (p >= 0 && p <= 11) cash[p].decaissements += decaissement;
+          if (p >= 0 && p <= 11) cash[p].decaissements += sansTva ? montant : montant * (1 + mv.tauxTva / 100);
         }
         break;
       }

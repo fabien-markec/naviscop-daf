@@ -14,6 +14,7 @@ import {
   appliquerChargesSocialesExploitant,
   appliquerCoutDirigeantIS,
   saisiesChargesSocialesManuelles,
+  montantSaisieMois,
   type MouvementPrevisionnel,
 } from '../src/previsionnel.ts';
 import type { ProfilFiscal } from '../src/profil-fiscal.ts';
@@ -218,4 +219,31 @@ test('saisies URSSAF manuelles — repérées pour éviter le double compte avec
     { id: '4', type: 'facture_a_venir', libelle: 'Urssaf (remboursement)', montantHt: 50, tauxTva: 0, moisIndex: 1 },
   ]);
   assert.deepEqual(trouvees.map((m) => m.id), ['1', '2']);
+});
+
+test('charge saisie — un montant propre à un mois remplace le montant de base ce mois-là seulement', () => {
+  const montantsMois: (number | null)[] = Array(12).fill(null);
+  montantsMois[10] = 80; // la prévoyance passe à 80 € en novembre
+  montantsMois[11] = 0; // et elle est résiliée en décembre
+  const prevoyance = charge('prev', 'Assurance prévoyance', 70, 0, { estFixe: true, montantsMois });
+  assert.equal(montantSaisieMois(prevoyance, 3), 70);
+  assert.equal(montantSaisieMois(prevoyance, 10), 80);
+  assert.equal(montantSaisieMois(prevoyance, 11), 0);
+  const e = fusionnerPrevisionnels(base(0), [prevoyance]);
+  assert.equal(e.pnl[9].autresAchatsChargesExternes, 70);
+  assert.equal(e.pnl[10].autresAchatsChargesExternes, 80);
+  assert.equal(e.pnl[11].autresAchatsChargesExternes, 0);
+  assert.equal(e.pnl[10].dontChargesFixes, 80, 'reste une charge fixe');
+  proche(e.cash[10].decaissements, 96, 'décaissement TTC du mois modifié');
+  assert.equal(e.cash[11].decaissements, 0);
+  assert.equal(calculerPnl(e.pnl).annuel.ebe, -(70 * 10 + 80));
+});
+
+test('charge saisie — ponctuelle : un montant ajouté sur un autre mois s’ajoute, le mois de base reste', () => {
+  const montantsMois: (number | null)[] = Array(12).fill(null);
+  montantsMois[7] = 50;
+  const e = fusionnerPrevisionnels(base(0), [charge('draps', 'Draps d’examen', 175, 5, { tauxTva: 0, montantsMois })]);
+  assert.equal(e.pnl[5].autresAchatsChargesExternes, 175);
+  assert.equal(e.pnl[7].autresAchatsChargesExternes, 50);
+  assert.equal(e.pnl[6].autresAchatsChargesExternes, 0);
 });
