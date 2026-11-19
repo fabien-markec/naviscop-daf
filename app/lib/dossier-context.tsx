@@ -4,6 +4,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import {
   calculerTableauDeBord,
   preparerEntreesDossier,
+  tresorerieApresFiscalite,
+  calculerTresorerie,
+  moisDuSolde,
+  investissementValide,
   moisEnCoursExercice,
   appliquerBalanceCumulee,
   dernierMoisActif,
@@ -63,6 +67,23 @@ export interface DossierEntry {
 }
 
 export type VuePeriode = 'aujourdhui' | 'annee' | 'perso';
+
+/**
+ * Exercice N à prolonger par « créer l'exercice suivant ». Les valeurs passées l'emportent sur
+ * celles du dossier : elles viennent d'être saisies et l'état n'est peut-être pas encore à jour.
+ */
+export interface SourceExerciceSuivant {
+  /** Id du dossier de l'exercice N. */
+  dossierId: string;
+  /** Date de bilan de N (ex. "2025-12-31"). */
+  dateBilan?: string;
+  /** Profil fiscal de N. */
+  profil?: ProfilFiscal;
+  /** Nom du client. */
+  nom?: string;
+  /** Basculer sur N+1 une fois créé (défaut : oui). */
+  basculer?: boolean;
+}
 
 interface Workspace {
   role: Role;
@@ -136,16 +157,20 @@ interface DossierContextValue {
   exercice: number;
   /** Renseigne la date de bilan (et déduit l'année d'exercice) du dossier actif. */
   majDateBilan: (dateBilan: string) => void;
-  /** Crée l'exercice suivant (N+1) pour le même client et bascule dessus. */
-  creerExerciceSuivant: () => void;
+  /**
+   * Crée l'exercice suivant (N+1) du même client et bascule dessus. Sans paramètre : à partir du
+   * dossier actif. Solde d'ouverture = solde de fin de décembre N (après URSSAF, impôt et TVA
+   * projetés), créances reportées, investissements détaillés recopiés.
+   */
+  creerExerciceSuivant: (source?: SourceExerciceSuivant) => Promise<void>;
   /** Profil fiscal & social du dossier actif (statut, régime, URSSAF/impôt/TVA). */
   profilFiscal: ProfilFiscal | undefined;
   /** Enregistre le profil fiscal du dossier actif. */
   majProfilFiscal: (profil: ProfilFiscal) => void;
   /** Renomme le dossier actif. */
   renommerDossier: (nom: string) => void;
-  /** Crée un dossier vierge (sans import) avec son identité et son profil fiscal, puis bascule dessus. */
-  creerDossierVierge: (nom: string, profil: ProfilFiscal, dateBilan: string) => void;
+  /** Crée un dossier vierge (sans import) avec son identité et son profil fiscal, bascule dessus et renvoie son id. */
+  creerDossierVierge: (nom: string, profil: ProfilFiscal, dateBilan: string) => Promise<string>;
   ajouterPrevisionnel: (mv: Omit<MouvementPrevisionnel, 'id'>) => void;
   majPrevisionnel: (id: string, patch: Partial<MouvementPrevisionnel>) => void;
   supprimerPrevisionnel: (id: string) => void;
@@ -427,36 +452,69 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         const base: EntreesMoteur = { ...entreesVides(), profilFiscal: profil };
         const id = supabaseConfigured ? await creerDossier(nomDossier, base, '', -1, dateBilan, annee) : crypto.randomUUID();
         ajouterAuWorkspace({ id, nom: nomDossier, metier: '', entreesBase: base, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan, exercice: annee });
+        return id;
       },
 
-      creerExerciceSuivant: async () => {
+      creerExerciceSuivant: async (source) => {
         const { dossiers, actifId } = wsRef.current;
-        const actifCourant = dossiers.find((d) => d.id === actifId);
-        if (!actifCourant || !actifCourant.dateBilan) return;
-        const anneeN = actifCourant.exercice || Number(actifCourant.dateBilan.slice(0, 4)) || 0;
+        const dossierN = dossiers.find((d) => d.id === (source?.dossierId ?? actifId));
+        if (!dossierN) return;
+        const dateBilanN = source?.dateBilan || dossierN.dateBilan;
+        if (!dateBilanN) return;
+        const anneeN = (source?.dateBilan ? 0 : dossierN.exercice) || Number(dateBilanN.slice(0, 4)) || 0;
+        if (!anneeN) return;
+        const baseN: EntreesMoteur = source?.profil ? { ...dossierN.entreesBase, profilFiscal: source.profil } : dossierN.entreesBase;
         const anneeSuiv = anneeN + 1;
-        const dateSuiv = `${anneeSuiv}${actifCourant.dateBilan.slice(4)}`;
+        const dateSuiv = `${anneeSuiv}${dateBilanN.slice(4)}`;
+        const basculer = source?.basculer ?? true;
         // Déjà créé ? On bascule simplement dessus.
-        const nomBase = actifCourant.nom.replace(/\s+\d{4}$/, '').trim();
+        const nomBase = (source?.nom || dossierN.nom).replace(/\s+\d{4}$/, '').trim();
         const existant = dossiers.find((d) => d.nom.replace(/\s+\d{4}$/, '').trim() === nomBase && d.exercice === anneeSuiv);
         if (existant) {
-          majWs((s) => ({ ...s, actifId: existant.id }));
+          if (basculer) majWs((s) => ({ ...s, actifId: existant.id }));
           return;
         }
-        // Nouvel exercice : structure vide, on conserve le paramétrage et le solde de clôture N comme solde d'ouverture.
-        const soldeOuverture = actifCourant.entreesBase.parametrage.soldeInitialTresorerie;
+        // Solde d'ouverture N+1 = solde de fin de décembre N, une fois payés l'URSSAF, l'impôt et la
+        // TVA projetés (s'il y a un profil fiscal), calculé sur les mêmes entrées que le tableau de bord.
+        const clotN = dossierN.moisClotureIndex ?? -1;
+        const { entrees: entreesN } = preparerEntreesDossier(baseN, dossierN.previsionnels, clotN, anneeN);
+        const soldeFinN =
+          tresorerieApresFiscalite(entreesN, clotN)?.soldeFinApres ??
+          calculerTresorerie(entreesN.parametrage.soldeInitialTresorerie, entreesN.cash, moisDuSolde(entreesN.parametrage.dateSoldeInitial)).soldeFinAnnee;
         const nouvelles: EntreesMoteur = {
           ...entreesVides(),
-          parametrage: { ...actifCourant.entreesBase.parametrage, soldeInitialTresorerie: soldeOuverture },
-          chargesFixes: actifCourant.entreesBase.chargesFixes,
-          profilFiscal: actifCourant.entreesBase.profilFiscal,
+          // Le solde d'ouverture est celui du 1er janvier : la date du solde de N n'est pas recopiée
+          // (moisDuSolde ignore l'année, une date de juin décalerait toute la trésorerie N+1).
+          parametrage: { ...baseN.parametrage, soldeInitialTresorerie: Math.round(soldeFinN), dateSoldeInitial: undefined },
+          creancesClients: baseN.creancesClients ?? 0,
+          chargesFixes: baseN.chargesFixes,
+          profilFiscal: baseN.profilFiscal,
         };
+        // Investissements détaillés : recopiés pour que dotations et mensualités d'emprunt continuent
+        // les années suivantes (ils sont pilotés par leurs dates, pas par le mois de saisie).
+        const investissements: Omit<MouvementPrevisionnel, 'id'>[] = dossierN.previsionnels
+          .filter((mv) => mv.type === 'investissement' && investissementValide(mv))
+          .map((mv) => {
+            const copie: Partial<MouvementPrevisionnel> = { ...mv, moisIndex: 0 };
+            delete copie.id;
+            return copie as Omit<MouvementPrevisionnel, 'id'>;
+          });
         // Même client : l'exercice N+1 garde le nom du client (l'année se choisit dans « Exercice »).
         const nom = nomBase;
-        const id = supabaseConfigured
-          ? await creerDossier(nom, nouvelles, actifCourant.metier, -1, dateSuiv, anneeSuiv)
-          : crypto.randomUUID();
-        ajouterAuWorkspace({ id, nom, metier: actifCourant.metier, entreesBase: nouvelles, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv });
+        let id: string;
+        let previsionnels: MouvementPrevisionnel[];
+        if (supabaseConfigured) {
+          id = await creerDossier(nom, nouvelles, dossierN.metier, -1, dateSuiv, anneeSuiv);
+          const copies = await Promise.allSettled(investissements.map((mv) => ajouterPrevisionnelDb(id, mv)));
+          previsionnels = copies.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
+          for (const c of copies) if (c.status === 'rejected') console.error('Copie d’un investissement vers N+1 échouée', c.reason);
+        } else {
+          id = crypto.randomUUID();
+          previsionnels = investissements.map((mv) => ({ ...mv, id: crypto.randomUUID() }));
+        }
+        const entree: DossierEntry = { id, nom, metier: dossierN.metier, entreesBase: nouvelles, previsionnels, planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv };
+        if (basculer) ajouterAuWorkspace(entree);
+        else majWs((s) => ({ ...s, dossiers: [...s.dossiers, entree] }));
       },
 
       ajouterChargeFixe: (charge) => {

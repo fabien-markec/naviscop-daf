@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Upload } from 'lucide-react';
@@ -10,6 +11,8 @@ import { useDossier } from '@/lib/dossier-context';
 export default function NouveauDossierPage() {
   const { creerDossierVierge, creerExerciceSuivant } = useDossier();
   const router = useRouter();
+  const enCours = useRef(false);
+  const [erreur, setErreur] = useState('');
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -29,12 +32,23 @@ export default function NouveauDossierPage() {
       <FormulaireProfil
         montrerIdentite
         labelSubmit="Créer le dossier"
-        onSubmit={({ nom, profil, dateBilan, creerSuivant }) => {
-          creerDossierVierge(nom, profil, dateBilan);
-          if (creerSuivant) setTimeout(() => creerExerciceSuivant(), 0);
-          router.push('/');
+        onSubmit={async ({ nom, profil, dateBilan, creerSuivant }) => {
+          if (enCours.current) return;
+          enCours.current = true;
+          setErreur('');
+          try {
+            // N+1 est créé à partir de l'id renvoyé par la création (et non du dossier actif du moment).
+            const id = await creerDossierVierge(nom, profil, dateBilan);
+            if (creerSuivant) await creerExerciceSuivant({ dossierId: id, dateBilan, profil, nom, basculer: false });
+            router.push('/');
+          } catch (e) {
+            console.error('Création du dossier échouée', e);
+            setErreur('La création du dossier a échoué. Vérifiez votre connexion et réessayez.');
+            enCours.current = false;
+          }
         }}
       />
+      {erreur && <p className="text-sm text-rose-600">{erreur}</p>}
     </div>
   );
 }
