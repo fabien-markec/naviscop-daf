@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moisEnCoursExercice, calculerTresorerie } from '../src/cashflow.ts';
 import { calculerCashDisponible } from '../src/cash-disponible.ts';
+import { calculerEcheancierUrssaf } from '../src/urssaf.ts';
 import { calculerKpis } from '../src/kpi.ts';
 import { chargesFixesAnnuelles, calculerPnl } from '../src/pnl.ts';
 import { evaluerAlertes, evaluerObjectifsAtteints } from '../src/alerts.ts';
@@ -455,4 +456,33 @@ test('TVA à venir — une ligne saisie sans TVA n’en génère pas ; taux du d
   assert.equal(tva[2], 200, 'mars : 20 % du CA de base seulement, la facture sans TVA n’ajoute rien');
   assert.equal(tva[3], 380, 'avril : 200 (base) + 200 (facture) − 20 (fournitures) ; l’assurance sans TVA ne déduit rien');
   assert.equal(tva[0], 200, 'mois sans saisie : taux du dossier sur le CA de base');
+});
+
+test('échéancier URSSAF — base appelée : régularisation = taux × (revenu estimé − base)', () => {
+  const profil = profilAvecTauxSurBenefice(profilIr(), 0.3); // 30 % du bénéfice = 42,86 % du revenu
+  const e = appliquerChargesSocialesExploitant(base(7000, 0, profil), -1);
+  const sansBase = calculerEcheancierUrssaf(e)!;
+  proche(sansBase.cotisationsEstimees, 25200, 'cotisations sur 84 000 € de bénéfice avant cotisations');
+  proche(sansBase.revenuEstime!, 58800, 'revenu = bénéfice − cotisations');
+  proche(sansBase.regularisation!, 25200 - 17662, 'sans base : cotisations − appels');
+
+  const avecBase = calculerEcheancierUrssaf({ ...e, profilFiscal: { ...profil, chargesSociales: { ...profil.chargesSociales, baseAppelee: 50000 } } })!;
+  proche(avecBase.cotisationsSurBase!, 21428.57, 'cotisations provisionnelles sur la base');
+  proche(avecBase.regularisation!, 3771.43, '42,86 % × (58 800 − 50 000)');
+  const auJusteNiveau = calculerEcheancierUrssaf({ ...e, profilFiscal: { ...profil, chargesSociales: { ...profil.chargesSociales, baseAppelee: 58800 } } })!;
+  proche(auJusteNiveau.regularisation!, 0, 'base = revenu estimé : pas de régularisation');
+});
+
+test('échéancier URSSAF — à l’IS, un échéancier saisi remplace le calcul sur la rémunération', () => {
+  const profil: ProfilFiscal = {
+    statutJuridique: 'SARL_EURL',
+    regimeFiscal: 'REEL_IS',
+    chargesSociales: { periodicite: 'mensuel', tauxTnsSurRemuneration: 0.45, echeancierManuel: [0, 900, 0, 0, 900, 0, 0, 900, 0, 0, 900, 0] },
+    impot: { periodicite: 'mensuel', echeancierManuel: Array(12).fill(0) },
+    tva: { assujetti: false, periodicite: 'mensuel', taux: 0.2 },
+  };
+  const e = base(5000, 2000, profil);
+  assert.deepEqual(projeterFiscalite(e, profil).parMois.map((m) => m.urssaf), [0, 900, 0, 0, 900, 0, 0, 900, 0, 0, 900, 0]);
+  const sansEch = { ...profil, chargesSociales: { ...profil.chargesSociales, echeancierManuel: undefined } };
+  assert.equal(projeterFiscalite({ ...e, profilFiscal: sansEch }, sansEch).parMois[1].urssaf, 900, '2 000 × 45 % sans échéancier');
 });

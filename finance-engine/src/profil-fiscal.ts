@@ -35,10 +35,15 @@ export interface ProfilChargesSociales {
    * part en cotisations, ex. 0,38. Prioritaire ; à défaut, déduite du taux TNS (t / (1 + t)).
    */
   tauxSurBenefice?: number;
-  /** Réel IR : montants d'échéancier saisis à la main (12 mois). */
+  /** Réel (IR ou IS, dirigeant TNS) : montants d'échéancier saisis à la main (12 mois). */
   echeancierManuel?: number[];
   /** Jour de prélèvement URSSAF dans le mois (5 ou 20). Défaut 5. */
   jourPrelevement?: number;
+  /**
+   * Réel : base appelée, c'est-à-dire le revenu retenu par l'URSSAF pour calculer les appels
+   * provisionnels de l'année (indiqué sur l'échéancier). Sert à estimer la régularisation.
+   */
+  baseAppelee?: number;
 }
 
 /** Impôt (sur le revenu ou sur les sociétés). */
@@ -159,6 +164,9 @@ export function projeterFiscalite(entrees: EntreesMoteur, profil: ProfilFiscal):
       const taux = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
       urssafAccrual = Array(12).fill(remuMensuelle * taux);
     }
+  } else if (profil.chargesSociales.echeancierManuel?.some((v) => v > 0)) {
+    // REEL_IS avec un échéancier URSSAF saisi (gérant TNS) : repris tel quel.
+    urssafAccrual = profil.chargesSociales.echeancierManuel.slice(0, 12);
   } else {
     // REEL_IS : cotisations du gérant TNS calculées sur la rémunération de M-1.
     const taux = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;

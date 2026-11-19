@@ -9,6 +9,11 @@
  *  - Régularisation : cotisations estimées − appels de l'année. Positive = complément à payer l'an
  *    prochain ; négative = trop versé. Pas de régularisation en micro (cotisations calculées
  *    directement sur le CA déclaré).
+ *  - Base appelée (revenu retenu par l'URSSAF pour les appels provisionnels) : si elle est saisie,
+ *    la régularisation vaut cotisations estimées − cotisations sur la base, soit le taux appliqué à
+ *    l'écart entre le revenu estimé de l'année et la base. C'est le calcul de l'URSSAF, et il reste
+ *    juste quand l'échéancier de l'année contient la régularisation de l'année précédente ou un
+ *    recalcul en cours d'année.
  */
 import type { EntreesMoteur } from './types.ts';
 import { projeterFiscalite, type ProfilFiscal } from './profil-fiscal.ts';
@@ -42,6 +47,13 @@ export interface EcheancierUrssaf {
   regularisation?: number;
   /** Réel IR : part du bénéfice retenue pour les cotisations. */
   tauxSurBenefice?: number;
+  /** Taux de cotisations rapporté au revenu (après cotisations), celui que l'URSSAF applique à la base. */
+  tauxSurRevenu?: number;
+  /** Revenu de l'année estimé (assiette des cotisations définitives). Absent en micro. */
+  revenuEstime?: number;
+  /** Base appelée saisie, et cotisations provisionnelles correspondantes. */
+  baseAppelee?: number;
+  cotisationsSurBase?: number;
 }
 
 const r = (n: number) => Math.round(n * 100) / 100;
@@ -64,6 +76,20 @@ export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference =
   });
   const totalAppele = cumulAppele;
   const dejaPreleve = r(lignes.filter((l) => l.preleve).reduce((a, l) => a + l.appel, 0));
+  // Taux sur le revenu : IR, b / (1 − b) avec b la part du bénéfice avant cotisations ; IS, le taux
+  // TNS sur la rémunération.
+  const micro = profil.regimeFiscal === 'MICRO';
+  let tauxSurRevenu: number | undefined;
+  if (profil.regimeFiscal === 'REEL_IR') {
+    const b = Math.min(0.9, tauxCotisationsSurBenefice(profil));
+    tauxSurRevenu = b / (1 - b);
+  } else if (profil.regimeFiscal === 'REEL_IS') {
+    tauxSurRevenu = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
+  }
+  const revenuEstime = tauxSurRevenu ? r(cumulEstime / tauxSurRevenu) : undefined;
+  const base = profil.chargesSociales.baseAppelee;
+  const baseAppelee = !micro && base !== undefined && base > 0 ? base : undefined;
+  const cotisationsSurBase = baseAppelee !== undefined && tauxSurRevenu !== undefined ? r(baseAppelee * tauxSurRevenu) : undefined;
   return {
     regime: profil.regimeFiscal,
     origineAppels,
@@ -73,7 +99,11 @@ export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference =
     dejaPreleve,
     resteAPrelever: r(totalAppele - dejaPreleve),
     cotisationsEstimees: cumulEstime,
-    regularisation: profil.regimeFiscal === 'MICRO' ? undefined : r(cumulEstime - totalAppele),
+    regularisation: micro ? undefined : r(cumulEstime - (cotisationsSurBase ?? totalAppele)),
     tauxSurBenefice: profil.regimeFiscal === 'REEL_IR' ? tauxCotisationsSurBenefice(profil) : undefined,
+    tauxSurRevenu,
+    revenuEstime,
+    baseAppelee,
+    cotisationsSurBase,
   };
 }

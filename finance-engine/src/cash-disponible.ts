@@ -12,7 +12,8 @@
 import type { EntreesMoteur } from './types.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
 import { projeterFiscalite } from './profil-fiscal.ts';
-import { tauxCotisationsSurBenefice, cotisationsSurBeneficeCumule } from './previsionnel.ts';
+import { tauxCotisationsSurBenefice } from './previsionnel.ts';
+import { calculerEcheancierUrssaf } from './urssaf.ts';
 
 /** Une ligne de la cascade (un engagement à venir déduit du solde bancaire). */
 export interface LigneCashDisponible {
@@ -132,24 +133,23 @@ function analyserCash(
       });
     }
   }
-  // 5. Régularisation URSSAF de l'an prochain (réel IR, échéancier saisi, dossier sans import).
+  // 5. Régularisation URSSAF de l'an prochain (réel IR, échéancier saisi, dossier sans import) :
+  // même calcul que la page Échéancier URSSAF (base appelée si elle est saisie).
   let regularisationUrssaf: number | undefined;
   const ech = profil?.chargesSociales.echeancierManuel;
-  const cotisations = profil?.regimeFiscal === 'REEL_IR' ? cotisationsSurBeneficeCumule(entrees).reduce((a, v) => a + v, 0) : 0;
-  if (profil?.regimeFiscal === 'REEL_IR' && ech?.some((v) => v > 0) && cotisations > 0 && !entrees.detail) {
-    const acomptes = ech.reduce((a, v) => a + (v || 0), 0);
-    regularisationUrssaf = Math.round(cotisations - acomptes);
-    const taux = `${Math.round(tauxCotisationsSurBenefice(profil) * 100)} % du bénéfice`;
+  const echeancier = profil?.regimeFiscal === 'REEL_IR' ? calculerEcheancierUrssaf(entrees) : null;
+  if (echeancier && ech?.some((v) => v > 0) && echeancier.cotisationsEstimees > 0 && !entrees.detail && echeancier.regularisation !== undefined) {
+    regularisationUrssaf = Math.round(echeancier.regularisation);
+    const taux = `${Math.round(tauxCotisationsSurBenefice(profil!) * 100)} % du bénéfice`;
+    const cotisations = echeancier.cotisationsEstimees;
+    const reference =
+      echeancier.baseAppelee !== undefined
+        ? `Votre revenu estimé (${eurTxt(echeancier.revenuEstime ?? 0)}) ${regularisationUrssaf > 0 ? 'dépasse' : 'est inférieur à'} la base appelée par l'URSSAF (${eurTxt(echeancier.baseAppelee)})`
+        : `Vos acomptes URSSAF de l'année (${eurTxt(echeancier.totalAppele)}) ${regularisationUrssaf > 0 ? 'sont inférieurs aux' : 'dépassent les'} cotisations estimées sur votre bénéfice (${eurTxt(cotisations)}, à ${taux})`;
     if (regularisationUrssaf > 300) {
-      points.push({
-        ton: 'attention',
-        texte: `Vos acomptes URSSAF de l'année (${eurTxt(acomptes)}) sont inférieurs aux cotisations estimées sur votre bénéfice (${eurTxt(cotisations)}, à ${taux}) : prévoyez environ ${eurTxt(regularisationUrssaf)} de régularisation l'an prochain.`,
-      });
+      points.push({ ton: 'attention', texte: `${reference} : prévoyez environ ${eurTxt(regularisationUrssaf)} de régularisation l'an prochain.` });
     } else if (regularisationUrssaf < -300) {
-      points.push({
-        ton: 'ok',
-        texte: `Vos acomptes URSSAF de l'année (${eurTxt(acomptes)}) dépassent les cotisations estimées sur votre bénéfice (${eurTxt(cotisations)}, à ${taux}) : régularisation probable en votre faveur, environ ${eurTxt(-regularisationUrssaf)} l'an prochain.`,
-      });
+      points.push({ ton: 'ok', texte: `${reference} : régularisation probable en votre faveur, environ ${eurTxt(-regularisationUrssaf)} l'an prochain.` });
     }
   }
   return { matelas, moisSecurite, mobilisable, autonomieMois, encaissementsAVenir, soldeFinExercice, regularisationUrssaf, points };
