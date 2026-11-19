@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
+import { calculerTresorerie } from '../src/cashflow.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
 import { estJournalOuverture, lignesOuverture, categoriePourCompte } from '../src/fec/mapping.ts';
 
@@ -176,4 +177,35 @@ test('#10 — top clients : un avoir (411 au crédit) est rattaché au client et
   ]);
   const somme = r.detail.clients.reduce((t, c) => t + c.caHt, 0);
   assert.equal(somme, r.pnl[0].caHt, 'la somme des clients égale le CA');
+});
+
+test('#11 — virement interne banque → banque neutralisé dans les flux, solde inchangé', () => {
+  const fec = [ENTETE_FEC,
+    LF('AN', '0', '20250101', '512000', '60000,00', '0,00'), LF('AN', '0', '20250101', '101000', '0,00', '60000,00'),
+    // Virement direct 512000 → 512100
+    LF('BQ', '1', '20251215', '512000', '0,00', '50000,00'), LF('BQ', '1', '20251215', '512100', '50000,00', '0,00'),
+    // Virement en deux temps via 580 (virements internes)
+    LF('BQ', '2', '20251216', '512000', '0,00', '5000,00'), LF('BQ', '2', '20251216', '580000', '5000,00', '0,00'),
+    LF('BQ', '3', '20251217', '512100', '5000,00', '0,00'), LF('BQ', '3', '20251217', '580000', '0,00', '5000,00'),
+    // Retrait d'espèces : banque → caisse
+    LF('CA', '4', '20251218', '530000', '200,00', '0,00'), LF('CA', '4', '20251218', '512000', '0,00', '200,00'),
+    // Vraie dépense
+    LF('BQ', '5', '20251220', '627000', '30,00', '0,00'), LF('BQ', '5', '20251220', '512000', '0,00', '30,00'),
+  ].join('\n');
+  const r = construireEntreesDepuisFec(parseFec(fec));
+  assert.equal(r.cash[11].encaissements, 0);
+  assert.equal(r.cash[11].decaissements, 30, 'seuls les frais sortent');
+  const t = calculerTresorerie(r.soldeInitialTresorerie, r.cash);
+  assert.equal(t.soldeFinAnnee, 59970, 'solde de fin = Σ comptes 51/53 (60 000 − 30)');
+});
+
+test('#11 — achat de VMP (512 → 503) : écriture en classe 5 mais vrai décaissement, le solde suit la banque', () => {
+  const fec = [ENTETE_FEC,
+    LF('AN', '0', '20250101', '512000', '20000,00', '0,00'), LF('AN', '0', '20250101', '101000', '0,00', '20000,00'),
+    LF('BQ', '1', '20250610', '503000', '10000,00', '0,00'), LF('BQ', '1', '20250610', '512000', '0,00', '10000,00'),
+  ].join('\n');
+  const r = construireEntreesDepuisFec(parseFec(fec));
+  assert.equal(r.cash[5].encaissements, 0);
+  assert.equal(r.cash[5].decaissements, 10000);
+  assert.equal(calculerTresorerie(r.soldeInitialTresorerie, r.cash).soldeFinAnnee, 10000);
 });

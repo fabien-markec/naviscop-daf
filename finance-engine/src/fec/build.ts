@@ -2,7 +2,8 @@
  * Construction des entrées du moteur à partir d'un FEC.
  *
  * - Compte de résultat (HT) : classes 7 (produits) et 6 (charges), ventilées par mois.
- * - Trésorerie (TTC) : mouvements des comptes de classe 5 (débit = encaissement, crédit = décaissement).
+ * - Trésorerie (TTC) : mouvements des comptes de classe 5 (débit = encaissement, crédit = décaissement) ;
+ *   un virement interne (écriture entièrement en classe 5) ne compte que pour son effet net.
  * - Solde initial : ouverture des comptes de trésorerie (journal d'à-nouveau).
  * - Créances clients : solde net des comptes 411 en fin de période.
  */
@@ -18,7 +19,7 @@ import type {
 } from '../types.ts';
 import type { EcritureFec } from './types.ts';
 import { parseFec, ligneRejetee } from './parse.ts';
-import { categoriePourCompte, estTresorerie, estCompteClient, lignesOuverture } from './mapping.ts';
+import { categoriePourCompte, estTresorerie, estCompteClient, lignesOuverture, classeDuCompte } from './mapping.ts';
 
 export interface EntreesDepuisFec {
   annee: number;
@@ -136,6 +137,20 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
   let annee = 0;
   const ouverture = lignesOuverture(ecritures);
 
+  // Écritures purement de trésorerie (toutes les lignes en classe 5) : virements internes
+  // banque → banque, banque → caisse, ou en deux temps via 58. Seul leur effet net sur la
+  // trésorerie (51, 53, 54 et 58) compte, sinon le même virement serait à la fois un encaissement
+  // et un décaissement. Un achat de VMP (50) reste un décaissement : le solde suit les comptes 51/53/54.
+  const estTransit = (compteNum: string) => compteNum.replace(/\D/g, '').startsWith('58');
+  const cleEcriture = (e: EcritureFec) => `${e.journalCode}|${e.ecritureNum}|${e.dateBrute}`;
+  const toutEnClasse5 = new Map<string, boolean>();
+  for (const e of ecritures) {
+    if (ligneRejetee(e) || ouverture.has(e)) continue;
+    const k = cleEcriture(e);
+    toutEnClasse5.set(k, (toutEnClasse5.get(k) ?? true) && classeDuCompte(e.compteNum) === 5);
+  }
+  const netInternes = new Map<string, { mois: number; net: number }>();
+
   for (const e of ecritures) {
     // Date illisible : ligne écartée (comptée par diagnostiquerFec), jamais rangée en janvier.
     if (ligneRejetee(e)) continue;
@@ -152,6 +167,15 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
       if (estTresorerie(e.compteNum)) {
         soldeInitialTresorerie += e.debit - e.credit;
       }
+      continue;
+    }
+
+    // Virement interne : on cumule l'effet net de l'écriture (voir plus haut).
+    if ((estTresorerie(e.compteNum) || estTransit(e.compteNum)) && toutEnClasse5.get(cleEcriture(e))) {
+      const k = cleEcriture(e);
+      const n = netInternes.get(k) ?? { mois: m, net: 0 };
+      n.net += e.debit - e.credit;
+      netInternes.set(k, n);
       continue;
     }
 
@@ -194,6 +218,12 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
       default:
         break; // horsResultat (comptes de bilan hors trésorerie/clients)
     }
+  }
+
+  // Virements internes : seul le solde net (0 pour un virement banque → banque) touche la trésorerie.
+  for (const { mois, net } of netInternes.values()) {
+    if (net > 0) cash[mois].encaissements += net;
+    else if (net < 0) cash[mois].decaissements += -net;
   }
 
   // Arrondi au centime pour éviter les résidus de virgule flottante.
