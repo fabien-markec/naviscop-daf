@@ -9,7 +9,7 @@
 import type { EntreesMoteur } from './types.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
 import { projeterFiscalite } from './profil-fiscal.ts';
-import { tauxCotisationsSurBenefice } from './previsionnel.ts';
+import { tauxCotisationsSurBenefice, cotisationsSurBeneficeCumule } from './previsionnel.ts';
 
 /** Une ligne de la cascade (un engagement à venir déduit du solde bancaire). */
 export interface LigneCashDisponible {
@@ -132,7 +132,7 @@ function analyserCash(
   // 5. Régularisation URSSAF de l'an prochain (réel IR, échéancier saisi, dossier sans import).
   let regularisationUrssaf: number | undefined;
   const ech = profil?.chargesSociales.echeancierManuel;
-  const cotisations = entrees.pnl.reduce((a, m) => a + (m.dontChargesSocialesAuto ?? 0), 0);
+  const cotisations = profil?.regimeFiscal === 'REEL_IR' ? cotisationsSurBeneficeCumule(entrees).reduce((a, v) => a + v, 0) : 0;
   if (profil?.regimeFiscal === 'REEL_IR' && ech?.some((v) => v > 0) && cotisations > 0 && !entrees.detail) {
     const acomptes = ech.reduce((a, v) => a + (v || 0), 0);
     regularisationUrssaf = Math.round(cotisations - acomptes);

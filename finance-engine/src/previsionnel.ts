@@ -307,14 +307,35 @@ export function profilAvecTauxSurBenefice(profil: ProfilFiscal, tauxSurBenefice:
 }
 
 /**
+ * Réel IR : cotisations estimées sur le **bénéfice cumulé** depuis janvier, mois par mois (sert à
+ * estimer la régularisation URSSAF, pas au résultat). Bénéfice avant cotisations = résultat +
+ * rémunération de l'exploitant (non déductible à l'IR) + cotisations déjà reprises au résultat.
+ * Cotisation d'un mois = cotisations sur le bénéfice cumulé à fin du mois − celles déjà comptées :
+ * un mois en perte fait baisser l'estimation (jamais sous zéro sur le cumul).
+ */
+export function cotisationsSurBeneficeCumule(entrees: EntreesMoteur, moisClotureIndex = -1): number[] {
+  const p = entrees.profilFiscal;
+  if (!p) return Array(12).fill(0);
+  const taux = tauxCotisationsSurBenefice(p);
+  let beneficeCumule = 0;
+  let dejaCompte = 0;
+  return entrees.pnl.map((m, i) => {
+    if (i <= moisClotureIndex) return 0;
+    beneficeCumule += resultatNet(m) + (m.dontRemunerationDirigeant ?? 0) + (m.dontChargesSocialesAuto ?? 0);
+    const cible = Math.round(Math.max(0, beneficeCumule) * taux * 100) / 100;
+    const cotisation = Math.round((cible - dejaCompte) * 100) / 100;
+    dejaCompte = cible;
+    return cotisation;
+  });
+}
+
+/**
  * Pour un dossier à l'IR ou en micro : reporte dans le résultat (« Salaires et charges ») les
- * cotisations sociales de l'exploitant. Sans cela, elles n'apparaissaient que dans la trésorerie.
- *  - Réel IR : calculées sur le **bénéfice cumulé** depuis janvier (CA − charges, rémunération de
- *    l'exploitant réintégrée car non déductible à l'IR). Cotisation d'un mois = cotisations sur le
- *    bénéfice cumulé à fin du mois − cotisations déjà comptées à fin du mois précédent : un mois
- *    en perte fait baisser les cotisations de l'année (reprise). L'échéancier URSSAF du
- *    paramétrage ne sert plus qu'à la trésorerie (dates de prélèvement réelles).
+ * appels URSSAF du paramétrage, mois par mois (décision de Fabien du 19/11, demande de Michaël) :
+ *  - Réel IR : l'échéancier saisi à la main (à défaut, taux sur la rémunération) ;
  *  - Micro : taux micro sur le CA du mois.
+ * L'écart avec les cotisations réellement dues (estimées sur le bénéfice cumulé) est la
+ * régularisation de l'année suivante, suivie sur la page « Échéancier URSSAF ».
  * À l'IS, elles sont déjà reprises par `appliquerCoutDirigeantIS`. Seuls les mois non clôturés
  * sont concernés (les mois réalisés contiennent déjà les vraies cotisations). La trésorerie
  * n'est pas touchée : le paiement est déjà superposé par la fiscalité projetée.
@@ -322,25 +343,6 @@ export function profilAvecTauxSurBenefice(profil: ProfilFiscal, tauxSurBenefice:
 export function appliquerChargesSocialesExploitant(entrees: EntreesMoteur, moisClotureIndex = -1): EntreesMoteur {
   const p = entrees.profilFiscal;
   if (!p || (p.regimeFiscal !== 'REEL_IR' && p.regimeFiscal !== 'MICRO')) return entrees;
-  if (p.regimeFiscal === 'REEL_IR') {
-    const taux = tauxCotisationsSurBenefice(p);
-    let beneficeCumule = 0;
-    let dejaCompte = 0;
-    const pnl = entrees.pnl.map((m, i) => {
-      if (i <= moisClotureIndex) return m;
-      beneficeCumule += resultatNet(m) + (m.dontRemunerationDirigeant ?? 0);
-      const cible = Math.round(Math.max(0, beneficeCumule) * taux * 100) / 100;
-      const cotisation = Math.round((cible - dejaCompte) * 100) / 100;
-      dejaCompte = cible;
-      if (cotisation === 0) return m;
-      return {
-        ...m,
-        salairesEtCharges: m.salairesEtCharges + cotisation,
-        dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + cotisation,
-      };
-    });
-    return { ...entrees, pnl };
-  }
   const proj = projeterFiscalite(entrees, p);
   const pnl = entrees.pnl.map((m, i) => {
     const urssaf = proj.parMois[i].urssaf;

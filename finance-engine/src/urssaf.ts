@@ -4,15 +4,15 @@
  *
  *  - Appels : l'échéancier du paramétrage (saisi à la main à l'IR) ou, à défaut, la projection
  *    (taux sur la rémunération, taux micro sur le CA).
- *  - Cotisations estimées : celles reprises dans le résultat (à l'IR : sur le bénéfice cumulé ; à
- *    l'IS : sur la rémunération ; en micro : sur le CA).
+ *  - Cotisations estimées : à l'IR, sur le bénéfice cumulé (le résultat, lui, reprend les appels) ;
+ *    à l'IS, sur la rémunération ; en micro, sur le CA.
  *  - Régularisation : cotisations estimées − appels de l'année. Positive = complément à payer l'an
  *    prochain ; négative = trop versé. Pas de régularisation en micro (cotisations calculées
  *    directement sur le CA déclaré).
  */
 import type { EntreesMoteur } from './types.ts';
 import { projeterFiscalite, type ProfilFiscal } from './profil-fiscal.ts';
-import { tauxCotisationsSurBenefice } from './previsionnel.ts';
+import { tauxCotisationsSurBenefice, cotisationsSurBeneficeCumule } from './previsionnel.ts';
 
 export interface LigneEcheanceUrssaf {
   /** Mois (0-11). */
@@ -52,11 +52,12 @@ export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference =
   const proj = projeterFiscalite(entrees, profil);
   const origineAppels: EcheancierUrssaf['origineAppels'] =
     profil.regimeFiscal === 'MICRO' ? 'micro' : profil.chargesSociales.echeancierManuel?.some((v) => v > 0) ? 'echeancier' : 'taux';
+  const surBenefice = profil.regimeFiscal === 'REEL_IR' ? cotisationsSurBeneficeCumule(entrees) : null;
   let cumulAppele = 0;
   let cumulEstime = 0;
   const lignes: LigneEcheanceUrssaf[] = proj.parMois.map((m, i) => {
     const appel = r(m.urssaf);
-    const cotisationEstimee = r(entrees.pnl[i].dontChargesSocialesAuto ?? 0);
+    const cotisationEstimee = r(surBenefice ? surBenefice[i] : (entrees.pnl[i].dontChargesSocialesAuto ?? 0));
     cumulAppele = r(cumulAppele + appel);
     cumulEstime = r(cumulEstime + cotisationEstimee);
     return { mois: i, appel, cotisationEstimee, cumulAppele, cumulEstime, preleve: i <= moisReference };
