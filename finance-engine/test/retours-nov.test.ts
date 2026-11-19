@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moisEnCoursExercice, calculerTresorerie } from '../src/cashflow.ts';
+import { calculerCashDisponible } from '../src/cash-disponible.ts';
 import { calculerKpis } from '../src/kpi.ts';
 import { chargesFixesAnnuelles, calculerPnl } from '../src/pnl.ts';
 import { evaluerAlertes, evaluerObjectifsAtteints } from '../src/alerts.ts';
@@ -325,4 +326,23 @@ test('objectifs atteints — pendant positif des alertes, avec chiffres et « de
   // Objectif non renseigné : rien.
   fort.parametrage.objectifCaAnnuel = 0;
   assert.ok(!evaluerObjectifsAtteints(fort).some((o) => o.code === 'ca_atteint'));
+});
+
+test('cash disponible — analyse : matelas, encaissements à venir, impôt non saisi, régularisation URSSAF', () => {
+  // Type Zoé : IR, CA saisi jusqu'en septembre seulement, échéancier URSSAF, pas d'impôt saisi.
+  const e = appliquerChargesSocialesExploitant(base(0, 0, profilIr()), -1);
+  e.pnl = e.pnl.map((m, i) => ({ ...m, caHt: i < 9 ? 7000 : 0 }));
+  e.cash = e.cash.map((c, i) => ({ encaissements: i < 9 ? 7000 : 0, decaissements: 2000 }));
+  const avec = appliquerChargesSocialesExploitant({ ...e, pnl: e.pnl.map((m) => ({ ...m, salairesEtCharges: 0, dontChargesSocialesAuto: 0 })) }, -1);
+  const cd = calculerCashDisponible(avec, 10);
+  const a = cd.analyse;
+  assert.equal(a.moisSecurite, 2);
+  assert.equal(a.matelas, Math.round(2 * calculerTresorerie(avec.parametrage.soldeInitialTresorerie, avec.cash).decaissementMensuelMoyen));
+  assert.equal(a.mobilisable, cd.cashDisponible - a.matelas);
+  assert.equal(a.encaissementsAVenir, 0);
+  assert.ok(a.points.some((x) => x.ton === 'attention' && /Aucun encaissement/.test(x.texte)), 'pas de recettes saisies d’ici décembre');
+  assert.ok(a.points.some((x) => /impôt sur le revenu/.test(x.texte)), 'impôt IR non saisi signalé');
+  // Cotisations sur 63 000 € de bénéfice à 31 % ≈ 19 552 € > 17 662 € d'acomptes → complément à prévoir.
+  assert.ok(a.regularisationUrssaf! > 0);
+  assert.ok(a.points.some((x) => /régularisation l'an prochain/.test(x.texte)));
 });
