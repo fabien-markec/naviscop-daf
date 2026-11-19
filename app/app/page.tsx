@@ -8,6 +8,7 @@ import { eur, pct } from '@/lib/format';
 import { KpiCard, StatBar, PageHeader, Section, ListeAlertes } from '@/components/ui';
 import { TresorerieRentabiliteChart } from '@/components/charts';
 import { CashDisponibleCard } from '@/components/enveloppes';
+import { ListeObjectifs } from '@/components/objectifs';
 import { SelecteurPeriode } from '@/components/periode';
 import { ChevronDown } from 'lucide-react';
 
@@ -35,7 +36,7 @@ export default function DashboardPage() {
     () => calculerTableauDeBord(entrees, moisClotureIndex, moisRef),
     [entrees, moisClotureIndex, moisRef],
   );
-  const { kpis, tresorerie, pnl, alertes, cashDisponible } = tableauDeBord;
+  const { kpis, tresorerie, pnl, alertes, cashDisponible, objectifsAtteints } = tableauDeBord;
   const nomMoisRef = MOIS[moisRef].toLowerCase();
   const soldeADate = tresorerie.parMois[moisRef]?.soldeFin ?? kpis.tresorerieDisponible;
   // Compte de résultat cumulé de janvier à la fin du mois de référence.
@@ -117,12 +118,17 @@ export default function DashboardPage() {
         ]}
       />
 
-      {/* Cash réellement disponible (pilier 1) + alertes */}
+      {/* Cash réellement disponible (pilier 1) + alertes et objectifs atteints */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <CashDisponibleCard data={cashDisponible} />
-        <Section title="Alertes prioritaires">
-          <ListeAlertes alertes={alertes} />
-        </Section>
+        <div className="space-y-6">
+          <Section title="Alertes prioritaires">
+            <ListeAlertes alertes={alertes} />
+          </Section>
+          <Section title={`Objectifs atteints (${objectifsAtteints.length})`}>
+            <ListeObjectifs objectifs={objectifsAtteints} />
+          </Section>
+        </div>
       </div>
 
       <Section title="Trésorerie et rentabilité sur 12 mois">
