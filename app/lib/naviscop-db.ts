@@ -99,6 +99,9 @@ function mapPrevisionnel(r: Record<string, unknown>): MouvementPrevisionnel {
     estFixe: r.est_fixe == null ? undefined : Boolean(r.est_fixe),
     delaiPaiementJours: r.delai_paiement_jours == null ? undefined : n(r.delai_paiement_jours),
     sensCash: (r.sens_cash as 'entree' | 'sortie') ?? undefined,
+    montantsMois: Array.isArray(r.montants_mois)
+      ? (r.montants_mois as unknown[]).map((v) => (v == null ? null : n(v)))
+      : undefined,
   };
 }
 
@@ -397,7 +400,7 @@ export async function ajouterPrevisionnelDb(
       taux_tva: mv.tauxTva, mois_index: mv.moisIndex, categorie: mv.categorie ?? null,
       mois_encaissement: mv.moisEncaissement ?? null, statut: mv.statut ?? null,
       est_fixe: mv.estFixe ?? null, delai_paiement_jours: mv.delaiPaiementJours ?? null,
-      sens_cash: mv.sensCash ?? null,
+      sens_cash: mv.sensCash ?? null, montants_mois: mv.montantsMois ?? null,
     })
     .select('*')
     .single();
@@ -411,6 +414,7 @@ export async function majPrevisionnelDb(id: string, patch: Partial<MouvementPrev
     libelle: 'libelle', montantHt: 'montant_ht', tauxTva: 'taux_tva', moisIndex: 'mois_index',
     categorie: 'categorie', moisEncaissement: 'mois_encaissement', statut: 'statut',
     estFixe: 'est_fixe', delaiPaiementJours: 'delai_paiement_jours', sensCash: 'sens_cash',
+    montantsMois: 'montants_mois',
   };
   const upd: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) if (map[k]) upd[map[k]] = v;

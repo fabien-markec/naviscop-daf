@@ -9,6 +9,8 @@ import {
   categoriePnl,
   CATEGORIES_SANS_TVA,
   tauxCotisationsSurBenefice,
+  montantSaisieMois,
+  type MouvementPrevisionnel,
   type LignePnlMensuelle,
   type TypePrevisionnel,
   type CategorieCharge,
@@ -128,7 +130,7 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal, moisClotureIndex } = useDossier();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
   const pnlMensuel = entrees.pnl;
@@ -293,6 +295,148 @@ export default function RentabilitePage() {
     for (const m of saisiesUrssafEnDoublon) supprimerPrevisionnel(m.id);
   };
 
+  // ---------- Détail d'une catégorie de charge, aligné sur les colonnes des mois ----------
+  const nombre = (v: number) => Math.round(v).toLocaleString('fr-FR').replace('-', '−');
+  const somme = (valeurs: number[], jusqua = 11) => valeurs.slice(0, jusqua + 1).reduce((a, b) => a + b, 0);
+  /** Modifie le montant d'une saisie pour un seul mois (revenir au montant de base efface la modification). */
+  const saisirMoisSaisie = (mv: MouvementPrevisionnel, mois: number, valeur: number) => {
+    const deBase = montantSaisieMois({ ...mv, montantsMois: undefined }, mois);
+    const mm: (number | null)[] = Array.from({ length: 12 }, (_, k) => mv.montantsMois?.[k] ?? null);
+    mm[mois] = Math.abs(valeur - deBase) < 0.005 ? null : Math.round(valeur * 100) / 100;
+    majPrevisionnel(mv.id, { montantsMois: mm });
+  };
+  const ligneDetail = (o: {
+    cle: string;
+    libelle: React.ReactNode;
+    sousTitre?: React.ReactNode;
+    valeurs: number[];
+    saisir?: (mois: number, valeur: number) => void;
+    modifie?: (mois: number) => boolean;
+    titre?: string;
+  }) => (
+    <tr key={o.cle} className="bg-navy/[0.025] text-[12px]">
+      <td className="max-w-[17rem] py-1 pl-6 pr-4 text-left text-slate-600 max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white" title={o.titre}>
+        <span className="block truncate">{o.libelle}</span>
+        {o.sousTitre && <span className="block truncate text-[10px] text-slate-400">{o.sousTitre}</span>}
+      </td>
+      {o.valeurs.map((v, i) => {
+        const aVenir = !finAnnee && i > moisRef;
+        const ferme = i <= moisClotureIndex;
+        const contenu = v === 0 ? <span className="text-slate-300">–</span> : nombre(v);
+        return (
+          <td
+            key={i}
+            className={`px-1.5 py-1 text-right ${aVenir ? 'opacity-50' : ''} ${v < 0 ? 'text-rose-600' : o.modifie?.(i) ? 'font-medium text-brand' : 'text-slate-600'}`}
+          >
+            {o.saisir && !ferme ? (
+              <CelluleSaisie valeur={v} onValider={(nv) => o.saisir!(i, nv)} titre={`${MOIS[i]} : cliquez pour modifier ce mois seulement`}>
+                {contenu}
+              </CelluleSaisie>
+            ) : (
+              contenu
+            )}
+          </td>
+        );
+      })}
+      {!finAnnee && <td className="bg-brand/[0.07] px-2.5 py-1 text-right text-brand/80">{nombre(somme(o.valeurs, moisRef))}</td>}
+      <td className="py-1 pl-3 pr-1 text-right text-slate-500">{nombre(somme(o.valeurs))}</td>
+    </tr>
+  );
+  const detailCategorie = (cat: keyof LignePnlMensuelle) => {
+    const corrections = correctionsTableau(cat);
+    const saisies = saisiesCategorie(cat);
+    const postesC = postesCategorie(cat);
+    if (postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0) {
+      return (
+        <tr className="bg-navy/[0.025]">
+          <td colSpan={nbColonnes} className="py-2 pl-6 text-xs text-slate-600">
+            Aucun détail pour cette catégorie. Saisissez un montant directement dans le tableau, importez un FEC ou ajoutez une charge plus bas.
+          </td>
+        </tr>
+      );
+    }
+    return (
+      <>
+        {ligneAuto(cat) &&
+          ligneDetail({
+            cle: 'cotisations-auto',
+            libelle: (
+              <>
+                Cotisations sociales <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9.5px] font-medium text-emerald-700">automatique</span>
+              </>
+            ),
+            sousTitre: sourceCotisations,
+            titre: `Calculées automatiquement, ${sourceCotisations}. Pour les changer : taux de cotisations dans Paramétrage.`,
+            valeurs: pnlMensuel.map((m) => m.dontChargesSocialesAuto ?? 0),
+          })}
+        {corrections.length > 0 &&
+          ligneDetail({
+            cle: 'corrections',
+            libelle: 'Corrections saisies dans le tableau',
+            sousTitre: 'modifiables sur la ligne du dessus',
+            valeurs: entreesReel.pnl.map((m) => m[cat] ?? 0),
+          })}
+        {saisies.map((mv) => {
+          const ignoree = mv.moisIndex <= moisClotureIndex;
+          return ligneDetail({
+            cle: mv.id,
+            libelle: (
+              <>
+                {mv.libelle}{' '}
+                <span className="rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand">
+                  {mv.categorie === 'remunerationDirigeant' ? 'rémunération' : mv.estFixe ? 'fixe' : 'ponctuelle'}
+                </span>
+              </>
+            ),
+            sousTitre: ignoree ? 'mois clôturé : remplacée par le réalisé' : mv.delaiPaiementJours ? `paiement à ${mv.delaiPaiementJours} jours` : undefined,
+            titre: mv.libelle,
+            valeurs: Array.from({ length: 12 }, (_, i) => (ignoree || i <= moisClotureIndex ? 0 : montantSaisieMois(mv, i))),
+            saisir: ignoree ? undefined : (mois, valeur) => saisirMoisSaisie(mv, mois, valeur),
+            modifie: (i) => mv.montantsMois?.[i] != null,
+          });
+        })}
+        {postesC.length > 0 && (
+          <tr className="bg-navy/[0.025]">
+            <td colSpan={nbColonnes} className="px-1 pb-2 pt-1">
+              <div className="space-y-1.5">
+                {postesC.map((p) => {
+                  const po = posteOuvert === p.compte;
+                  const nbEcr = p.ecritures?.length ?? 0;
+                  return (
+                    <div key={p.compte} className="rounded-lg border border-navy/[0.06] bg-white/70">
+                      <button onClick={() => setPosteOuvert(po ? null : p.compte)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left">
+                        <span className="flex items-center gap-1.5 text-sm text-slate-800">
+                          <ChevronRight className={`h-3 w-3 text-slate-600 transition-transform ${po ? 'rotate-90' : ''}`} />
+                          {p.libelle} <span className="text-[10px] text-slate-600">{p.compte}{nbEcr > 0 ? ` · ${nbEcr}` : ''}</span>
+                        </span>
+                        <span className="tabular-nums text-sm font-medium text-slate-800">{eur(p.montant)}</span>
+                      </button>
+                      {po && nbEcr > 0 && (
+                        <div className="max-h-56 overflow-y-auto border-t border-slate-100 px-3 py-2">
+                          <table className="w-full text-xs">
+                            <tbody>
+                              {p.ecritures!.map((ec, k) => (
+                                <tr key={k} className="border-t border-slate-100 first:border-0">
+                                  <td className="whitespace-nowrap py-1 pr-3 text-slate-600">{formatDateFec(ec.date)}</td>
+                                  <td className="py-1 pr-3 text-slate-800">{ec.libelle}</td>
+                                  <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-800">{eur(ec.montant)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </td>
+          </tr>
+        )}
+      </>
+    );
+  };
+
   const LABEL_TYPE: Record<TypePrevisionnel, string> = {
     facture_a_venir: 'Produit',
     charge_prevue: 'Charge',
@@ -364,7 +508,11 @@ export default function RentabilitePage() {
                 const ouvert = cliquable && catOuverte === l.cat;
                 // Ligne cumulée : petite ligne rattachée au sous-total juste au-dessus.
                 const estCumul = l.kind === 'cumul' || l.kind === 'dont';
-                const suiviDUnCumul = lignes[idx + 1]?.kind === 'cumul' || lignes[idx + 1]?.kind === 'dont';
+                // Détail des salaires ouvert : la sous-ligne « dont cotisations » ferait doublon avec le détail.
+                const masquee = (x?: LigneSIG) => x?.kind === 'dont' && catOuverte === 'salairesEtCharges';
+                if (masquee(l)) return null;
+                const suivante = lignes[idx + 1];
+                const suiviDUnCumul = suivante?.kind === 'cumul' || (suivante?.kind === 'dont' && !masquee(suivante));
                 const derniere = idx === lignes.length - 1;
                 // Un seul trait, au-dessus des sous-totaux (marge, EBE, résultat) : lecture « relevé », pas grille.
                 const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : '';
@@ -424,87 +572,7 @@ export default function RentabilitePage() {
                         {montant(totalLigne(l))}
                       </td>
                     </tr>
-                    {ouvert && (
-                      <tr>
-                        <td colSpan={nbColonnes} className="px-1 pb-3 pt-1">
-                          {postesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && saisiesCategorie(l.cat as keyof LignePnlMensuelle).length === 0 && !ligneAuto(l.cat as keyof LignePnlMensuelle) && correctionsTableau(l.cat as keyof LignePnlMensuelle).length === 0 ? (
-                            <p className="text-xs text-slate-700">Aucun détail pour cette catégorie. Saisissez un montant directement dans le tableau, importez un FEC ou ajoutez une charge plus bas.</p>
-                          ) : (
-                            <div className="space-y-1.5">
-                              {correctionsTableau(l.cat as keyof LignePnlMensuelle).length > 0 && (
-                                <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm">
-                                  <span className="flex flex-wrap items-center gap-2 text-slate-800">
-                                    Corrections saisies dans le tableau
-                                    <span className="text-[10px] text-slate-500">
-                                      {correctionsTableau(l.cat as keyof LignePnlMensuelle)
-                                        .map((c) => `${MOIS_COURT[c.mois]} ${c.montant > 0 ? '+' : '−'}${eur(Math.abs(c.montant))}`)
-                                        .join(' · ')}
-                                    </span>
-                                  </span>
-                                  <span className="tabular-nums font-medium text-slate-800">
-                                    {eur(correctionsTableau(l.cat as keyof LignePnlMensuelle).reduce((a, c) => a + c.montant, 0))}
-                                  </span>
-                                </div>
-                              )}
-                              {ligneAuto(l.cat as keyof LignePnlMensuelle) && (
-                                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm">
-                                  <span className="flex flex-wrap items-center gap-2 text-slate-800">
-                                    Cotisations sociales du dirigeant
-                                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">automatique</span>
-                                    <span className="text-[10px] text-slate-500">{sourceCotisations}</span>
-                                  </span>
-                                  <span className="tabular-nums font-medium text-slate-800">{eur(chargesSocialesAuto)}</span>
-                                </div>
-                              )}
-                              {/* Charges saisies à la main dans cette catégorie */}
-                              {saisiesCategorie(l.cat as keyof LignePnlMensuelle).map((mv) => (
-                                <div key={mv.id} className="flex items-center justify-between gap-3 rounded-lg border border-brand/15 bg-brand/[0.04] px-3 py-2 text-sm">
-                                  <span className="flex flex-wrap items-center gap-2 text-slate-800">
-                                    {mv.libelle}
-                                    <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium text-brand">saisi{mv.estFixe ? ' · fixe' : ''}{mv.categorie === 'remunerationDirigeant' ? ' · rémunération dirigeant' : ''}</span>
-                                    <span className="text-[10px] text-slate-500">dès {MOIS_COURT[mv.moisIndex]}{mv.delaiPaiementJours ? ` · paiement +${mv.delaiPaiementJours}j` : ''}</span>
-                                  </span>
-                                  <span className="tabular-nums font-medium text-slate-800">{eur(mv.montantHt)}{mv.estFixe ? ' /mois' : ''}</span>
-                                </div>
-                              ))}
-                              {postesCategorie(l.cat as keyof LignePnlMensuelle).map((p) => {
-                                const po = posteOuvert === p.compte;
-                                const nbEcr = p.ecritures?.length ?? 0;
-                                return (
-                                  <div key={p.compte} className="rounded-lg border border-navy/[0.06] bg-white/70">
-                                    <button
-                                      onClick={() => setPosteOuvert(po ? null : p.compte)}
-                                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
-                                    >
-                                      <span className="flex items-center gap-1.5 text-sm text-slate-800">
-                                        <ChevronRight className={`h-3 w-3 text-slate-600 transition-transform ${po ? 'rotate-90' : ''}`} />
-                                        {p.libelle} <span className="text-[10px] text-slate-600">{p.compte}{nbEcr > 0 ? ` · ${nbEcr}` : ''}</span>
-                                      </span>
-                                      <span className="tabular-nums text-sm font-medium text-slate-800">{eur(p.montant)}</span>
-                                    </button>
-                                    {po && nbEcr > 0 && (
-                                      <div className="max-h-56 overflow-y-auto border-t border-slate-100 px-3 py-2">
-                                        <table className="w-full text-xs">
-                                          <tbody>
-                                            {p.ecritures!.map((ec, k) => (
-                                              <tr key={k} className="border-t border-slate-100 first:border-0">
-                                                <td className="whitespace-nowrap py-1 pr-3 text-slate-600">{formatDateFec(ec.date)}</td>
-                                                <td className="py-1 pr-3 text-slate-800">{ec.libelle}</td>
-                                                <td className="whitespace-nowrap py-1 text-right tabular-nums text-slate-800">{eur(ec.montant)}</td>
-                                              </tr>
-                                            ))}
-                                          </tbody>
-                                        </table>
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    )}
+                    {ouvert && detailCategorie(l.cat as keyof LignePnlMensuelle)}
                   </Fragment>
                 );
               })}
