@@ -5,33 +5,67 @@ import { eur } from '@/lib/format';
 import { PageHeader, Section, ListeAlertes } from '@/components/ui';
 import { InviterClient } from '@/components/inviter-client';
 import { FormulaireProfil } from '@/components/formulaire-profil';
-import { profilFiscalParDefaut } from '@naviscop/finance-engine';
-import { useState } from 'react';
+import { calculerTableauDeBord, profilFiscalParDefaut } from '@naviscop/finance-engine';
+import { useMemo, useRef, useState } from 'react';
 
+/** Lit un nombre saisi à la française : espaces et € ignorés, virgule décimale acceptée. null si illisible. */
+function lireNombre(brut: string): number | null {
+  const t = brut.replace(/[\s\u00a0\u202f€%]/g, '').replace(',', '.').replace('−', '-');
+  if (t === '') return 0;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+const afficherNombre = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100).replace('.', ',') : '0');
+
+/**
+ * Champ numérique enregistré à la sortie du champ (ou sur Entrée), pas à chaque frappe : une
+ * requête par frappe partait en parallèle et la base pouvait garder une valeur intermédiaire.
+ * Échap annule la saisie.
+ */
 function ChampNombre({
   label,
   value,
   onChange,
   suffix,
-  step = 1,
   hint,
 }: {
   label: string;
   value: number;
   onChange: (v: number) => void;
   suffix?: string;
-  step?: number;
   hint?: string;
 }) {
+  // null = pas en cours de saisie : on affiche la valeur enregistrée.
+  const [texte, setTexte] = useState<string | null>(null);
+  const annule = useRef(false);
+  const valider = () => {
+    if (texte === null) return;
+    setTexte(null);
+    if (annule.current) return;
+    const v = lireNombre(texte);
+    if (v !== null && v !== value) onChange(v);
+  };
   return (
     <label className="block">
       <span className="text-sm text-slate-700">{label}</span>
       <div className="mt-1 flex items-center gap-2">
         <input
-          type="number"
-          value={Number.isFinite(value) ? value : 0}
-          step={step}
-          onChange={(e) => onChange(Number(e.target.value))}
+          type="text"
+          inputMode="decimal"
+          value={texte ?? afficherNombre(value)}
+          onFocus={() => {
+            annule.current = false;
+            setTexte(afficherNombre(value));
+          }}
+          onChange={(e) => setTexte(e.target.value)}
+          onBlur={valider}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              annule.current = true;
+              e.currentTarget.blur();
+            }
+          }}
           className="w-40 rounded-xl border border-navy/10 bg-white/60 px-3 py-2 text-sm tabular-nums text-navy outline-none focus:border-brand/50"
         />
         {suffix && <span className="text-sm text-slate-700">{suffix}</span>}
@@ -41,9 +75,76 @@ function ChampNombre({
   );
 }
 
+/**
+ * Date du solde initial, enregistrée à la sortie du champ. Le moteur ne lit que le mois de la
+ * date : une date d'une autre année que l'exercice décalerait toute la trésorerie. Année
+ * antérieure : solde pris au 1er janvier (date effacée) ; année postérieure : refusée.
+ */
+function ChampDateSolde({ value, exercice, onChange }: { value?: string; exercice: number; onChange: (v: string | undefined) => void }) {
+  const [texte, setTexte] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ ton: 'info' | 'erreur'; texte: string } | null>(null);
+  const valider = () => {
+    if (texte === null) return;
+    const v = texte.trim();
+    setTexte(null);
+    if (v === (value ?? '')) return;
+    if (!v) {
+      setMessage(null);
+      onChange(undefined);
+      return;
+    }
+    const annee = Number(v.slice(0, 4));
+    if (exercice && annee < exercice) {
+      setMessage({ ton: 'info', texte: `Date antérieure à l’exercice ${exercice} : le solde est pris au 1er janvier ${exercice}.` });
+      onChange(undefined);
+      return;
+    }
+    if (exercice && annee > exercice) {
+      setMessage({ ton: 'erreur', texte: `Date postérieure à l’exercice ${exercice} : choisissez une date de ${exercice}. Rien n’a été enregistré.` });
+      return;
+    }
+    setMessage(null);
+    onChange(v);
+  };
+  return (
+    <label className="block">
+      <span className="text-sm text-slate-700">Date du solde initial</span>
+      <div className="mt-1">
+        <input
+          type="date"
+          value={texte ?? value ?? ''}
+          min={exercice ? `${exercice}-01-01` : undefined}
+          max={exercice ? `${exercice}-12-31` : undefined}
+          onFocus={() => setTexte(value ?? '')}
+          onChange={(e) => setTexte(e.target.value)}
+          onBlur={valider}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          className="w-44 rounded-xl border border-navy/10 bg-white/60 px-3 py-2 text-sm text-navy outline-none focus:border-brand/50"
+        />
+      </div>
+      {message && (
+        <span className={`mt-1 block text-xs ${message.ton === 'erreur' ? 'text-rose-600' : 'text-amber-700'}`}>{message.texte}</span>
+      )}
+      {!message && value && exercice > 0 && Number(value.slice(0, 4)) !== exercice && (
+        <span className="mt-1 block text-xs text-amber-700">
+          Cette date n’est pas dans l’exercice {exercice} : corrigez-la, ou videz-la pour prendre le solde au 1er janvier.
+        </span>
+      )}
+      <span className="mt-1 block text-xs text-slate-700">
+        Laissez vide pour le 1er janvier. Si vous démarrez en cours d’année, le solde ci-dessus est constaté à cette date
+        {exercice ? ` (une date de ${exercice})` : ''}.
+      </span>
+    </label>
+  );
+}
+
 export default function ParametresPage() {
-  const { entrees, majParametrage, majProfilFiscal, profilFiscal, majCreances, tableauDeBord, reinitialiser, connecte, exercice, actifId } = useDossier();
+  const { entrees, majParametrage, majProfilFiscal, majDateBilan, dateBilan, profilFiscal, majCreances, moisClotureIndex, moisRef, reinitialiser, connecte, exercice, actifId } = useDossier();
   const p = entrees.parametrage;
+  // Même mois de référence que le tableau de bord (période choisie), pas le mois du calendrier.
+  const tableauDeBord = useMemo(() => calculerTableauDeBord(entrees, moisClotureIndex, moisRef), [entrees, moisClotureIndex, moisRef]);
   const [profilEnregistre, setProfilEnregistre] = useState(false);
 
   return (
@@ -63,12 +164,14 @@ export default function ParametresPage() {
             {/* Le formulaire lit le profil au montage : on le remonte quand le dossier (ou son profil)
                 change, sinon il garde les valeurs par défaut ou celles du dossier précédent. */}
             <FormulaireProfil
-              key={`${actifId}-${JSON.stringify(profilFiscal ?? null)}`}
+              key={`${actifId}-${dateBilan}-${JSON.stringify(profilFiscal ?? null)}`}
               montrerIdentite={false}
+              dateBilanInitial={dateBilan || (exercice ? `${exercice}-12-31` : '')}
               profilInitial={profilFiscal ?? profilFiscalParDefaut()}
               labelSubmit={profilEnregistre ? 'Profil enregistré ✓' : 'Enregistrer le profil fiscal'}
-              onSubmit={({ profil }) => {
+              onSubmit={({ profil, dateBilan: date }) => {
                 majProfilFiscal(profil);
+                if (date && date !== dateBilan) majDateBilan(date);
                 setProfilEnregistre(true);
                 setTimeout(() => setProfilEnregistre(false), 2500);
               }}
@@ -80,21 +183,18 @@ export default function ParametresPage() {
               <ChampNombre
                 label="Objectif de CA annuel"
                 value={p.objectifCaAnnuel}
-                step={1000}
                 suffix="€"
                 onChange={(v) => majParametrage({ objectifCaAnnuel: v })}
               />
               <ChampNombre
                 label="Objectif de rémunération"
                 value={p.objectifRemunerationMensuelle}
-                step={100}
                 suffix="€ / mois"
                 onChange={(v) => majParametrage({ objectifRemunerationMensuelle: v })}
               />
               <ChampNombre
                 label="Objectif de résultat net"
                 value={p.objectifResultatNetAnnuel}
-                step={1000}
                 suffix="€ / an"
                 onChange={(v) => majParametrage({ objectifResultatNetAnnuel: v })}
               />
@@ -106,28 +206,18 @@ export default function ParametresPage() {
               <ChampNombre
                 label="Solde initial de trésorerie"
                 value={p.soldeInitialTresorerie}
-                step={500}
                 suffix="€"
                 onChange={(v) => majParametrage({ soldeInitialTresorerie: v })}
               />
-              <label className="block">
-                <span className="text-sm text-slate-700">Date du solde initial</span>
-                <div className="mt-1">
-                  <input
-                    type="date"
-                    value={p.dateSoldeInitial ?? ''}
-                    onChange={(e) => majParametrage({ dateSoldeInitial: e.target.value })}
-                    className="w-44 rounded-xl border border-navy/10 bg-white/60 px-3 py-2 text-sm text-navy outline-none focus:border-brand/50"
-                  />
-                </div>
-                <span className="mt-1 block text-xs text-slate-700">
-                  Laissez vide pour janvier. Si vous démarrez en cours d’année, le solde ci-dessus est constaté à cette date.
-                </span>
-              </label>
+              <ChampDateSolde
+                key={actifId}
+                value={p.dateSoldeInitial}
+                exercice={exercice}
+                onChange={(v) => majParametrage({ dateSoldeInitial: v })}
+              />
               <ChampNombre
                 label="Sécurité de trésorerie"
                 value={p.moisSecuriteTresorerie}
-                step={0.5}
                 suffix="mois de décaissement"
                 hint="Seuil sous lequel la trésorerie est jugée fragile."
                 onChange={(v) => majParametrage({ moisSecuriteTresorerie: v })}
@@ -135,7 +225,6 @@ export default function ParametresPage() {
               <ChampNombre
                 label="Créances clients"
                 value={entrees.creancesClients ?? 0}
-                step={500}
                 suffix="€"
                 hint="Factures émises non encore encaissées."
                 onChange={(v) => majCreances(v)}
@@ -147,16 +236,14 @@ export default function ParametresPage() {
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <ChampNombre
                 label="Objectif de taux de marge"
-                value={Math.round(p.objectifTauxMarque * 100)}
-                step={1}
+                value={Math.round(p.objectifTauxMarque * 10000) / 100}
                 suffix="% du CA"
                 hint="En dessous, l’alerte « marge insuffisante » se déclenche."
                 onChange={(v) => majParametrage({ objectifTauxMarque: v / 100 })}
               />
               <ChampNombre
                 label="Charges fixes maximum"
-                value={Math.round(p.seuilChargesFixesPctCa * 100)}
-                step={1}
+                value={Math.round(p.seuilChargesFixesPctCa * 10000) / 100}
                 suffix="% du CA"
                 hint="Au dessus, l’alerte « charges fixes lourdes » se déclenche."
                 onChange={(v) => majParametrage({ seuilChargesFixesPctCa: v / 100 })}

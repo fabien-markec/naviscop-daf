@@ -319,8 +319,13 @@ export async function majParametrageDb(dossierId: string, patch: Partial<Paramet
     investissementsAProvisionner: 'investissements_a_provisionner',
     saisonnaliteAProvisionner: 'saisonnalite_a_provisionner',
   };
-  const upd: Record<string, number> = {};
-  for (const [k, v] of Object.entries(patch)) if (map[k] && v != null) upd[map[k]] = v as number;
+  const upd: Record<string, number | string | null> = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (!map[k]) continue;
+    // Date du solde effacée (undefined ou vide) = 1er janvier : on écrit null en base.
+    if (k === 'dateSoldeInitial') upd[map[k]] = (v as string | undefined) || null;
+    else if (v != null) upd[map[k]] = v as number;
+  }
   if (Object.keys(upd).length === 0) return;
   const { error } = await db().from('dossier_parametrage').update(upd).eq('dossier_id', dossierId);
   if (error) throw error;

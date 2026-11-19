@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Trash2, Plus, Sparkles } from 'lucide-react';
 import { analyserCommeDaf } from '@naviscop/finance-engine';
 import { type StatutAction } from '@/lib/use-plan-action';
@@ -12,6 +12,56 @@ const STATUTS: { valeur: StatutAction; label: string; classe: string }[] = [
   { valeur: 'en_cours', label: 'En cours', classe: 'bg-amber-100 text-amber-600' },
   { valeur: 'fait', label: 'Fait', classe: 'bg-emerald-100 text-emerald-600' },
 ];
+
+/**
+ * Champ d'une action existante, enregistré à la sortie du champ (ou sur Entrée), pas à chaque
+ * frappe : une requête par frappe partait en parallèle et la base pouvait garder une valeur
+ * intermédiaire. Échap annule.
+ */
+function ChampAction({
+  valeur,
+  onValider,
+  type = 'text',
+  placeholder,
+  className,
+}: {
+  valeur: string;
+  onValider: (v: string) => void;
+  type?: 'text' | 'date';
+  placeholder?: string;
+  className: string;
+}) {
+  const [texte, setTexte] = useState<string | null>(null);
+  const annule = useRef(false);
+  const valider = () => {
+    if (texte === null) return;
+    setTexte(null);
+    if (annule.current) return;
+    const v = type === 'text' ? texte.trim() : texte;
+    if (v !== valeur) onValider(v);
+  };
+  return (
+    <input
+      type={type}
+      value={texte ?? valeur}
+      placeholder={placeholder}
+      onFocus={() => {
+        annule.current = false;
+        setTexte(valeur);
+      }}
+      onChange={(e) => setTexte(e.target.value)}
+      onBlur={valider}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          annule.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
 
 export default function PlanActionPage() {
   const { planActions: items, ajouterAction: ajouter, majStatutAction: majStatut, majAction, supprimerAction: supprimer, entrees } = useDossier();
@@ -151,18 +201,18 @@ export default function PlanActionPage() {
                   <tr key={it.id}>
                     <td className="font-medium text-slate-800">{it.action}</td>
                     <td>
-                      <input
-                        value={it.responsable}
-                        onChange={(e) => majAction(it.id, { responsable: e.target.value })}
+                      <ChampAction
+                        valeur={it.responsable}
+                        onValider={(v) => majAction(it.id, { responsable: v })}
                         placeholder="Qui ?"
                         className="w-28 rounded-lg border border-navy/10 bg-white/60 px-2 py-1 text-sm text-navy outline-none focus:border-brand/50"
                       />
                     </td>
                     <td>
-                      <input
+                      <ChampAction
                         type="date"
-                        value={it.echeance}
-                        onChange={(e) => majAction(it.id, { echeance: e.target.value })}
+                        valeur={it.echeance}
+                        onValider={(v) => majAction(it.id, { echeance: v })}
                         className="rounded-lg border border-navy/10 bg-white/60 px-2 py-1 text-sm text-navy outline-none focus:border-brand/50"
                       />
                     </td>

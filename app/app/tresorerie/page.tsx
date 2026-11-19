@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { MOIS, tresorerieApresFiscalite, calculerDetailTresorerie } from '@naviscop/finance-engine';
+import { MOIS, calculerTableauDeBord, tresorerieApresFiscalite, calculerDetailTresorerie } from '@naviscop/finance-engine';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { useDossier } from '@/lib/dossier-context';
 import { eur } from '@/lib/format';
@@ -14,7 +14,10 @@ import { CashDisponibleCard } from '@/components/enveloppes';
 import { ProjectionFiscale } from '@/components/projection-fiscale';
 
 export default function TresoreriePage() {
-  const { tableauDeBord, entrees, entreesReel, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, moisRef, vuePeriode, exercice } = useDossier();
+  const { entrees, entreesReel, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, moisRef, vuePeriode, exercice } = useDossier();
+  // Même mois de référence que le tableau de bord (période choisie) : le cash réellement disponible
+  // est calculé à la fin de ce mois, pas au mois du calendrier.
+  const tableauDeBord = useMemo(() => calculerTableauDeBord(entrees, moisClotureIndex, moisRef), [entrees, moisClotureIndex, moisRef]);
   const { tresorerie, cashDisponible } = tableauDeBord;
   const [projOuverte, setProjOuverte] = useState(false);
 
