@@ -394,3 +394,26 @@ test('échéancier URSSAF — appels, déjà prélevé, cotisations estimées, r
   assert.ok(ech.regularisation! > 0);
   assert.equal(calculerEcheancierUrssaf({ ...e, profilFiscal: undefined }), null);
 });
+
+test('plan de trésorerie détaillé — les lignes par saisie redonnent exactement la trésorerie du plan', async () => {
+  const { calculerDetailTresorerie } = await import('../src/detail-tresorerie.ts');
+  const b = base(0, 0, profilIr());
+  b.cash = b.cash.map((c, i) => ({ encaissements: i === 0 ? 500 : 0, decaissements: 0 })); // un réalisé importé
+  const mvts: MouvementPrevisionnel[] = [
+    { id: 'p1', type: 'facture_a_venir', libelle: 'Séances', montantHt: 7000, tauxTva: 0, moisIndex: 2, moisEncaissement: 3 },
+    charge('loyer', 'Loyer bureau', 870, 0, { estFixe: true, tauxTva: 0 }),
+    charge('zoe', 'Salaire Zoé', 2500, 1, { categorie: 'remunerationDirigeant' }),
+    { id: 'b1', type: 'mouvement_bancaire', libelle: 'Apport', montantHt: 3000, tauxTva: 0, moisIndex: 5, sensCash: 'entree' },
+  ];
+  const entrees = fusionnerPrevisionnels(b, mvts, -1, 2026);
+  const d = calculerDetailTresorerie(b, mvts, entrees, -1, 2026);
+  const somme = (g: { valeurs: number[] }[]) => Array.from({ length: 12 }, (_, i) => g.reduce((a, x) => a + x.valeurs[i], 0));
+  assert.deepEqual(somme(d.encaissements.groupes), d.encaissements.total, 'encaissements');
+  assert.deepEqual(somme(d.decaissements.groupes), d.decaissements.total, 'décaissements');
+  assert.equal(d.encaissements.groupes.find((g) => g.cle === 'clients')!.valeurs[3], 7000, 'encaissé en avril');
+  assert.equal(d.decaissements.groupes.find((g) => g.cle === 'cat-autresAchatsChargesExternes')!.enfants![0].libelle, 'Loyer bureau');
+  assert.equal(d.decaissements.groupes.find((g) => g.cle === 'cat-remunerationDirigeant')!.valeurs[1], 2500);
+  assert.equal(d.encaissements.groupes.find((g) => g.cle === 'realise-enc')!.valeurs[0], 500);
+  assert.ok(d.fiscal && d.fiscal.lignes.some((l) => l.cle === 'urssaf'), 'URSSAF de l’échéancier');
+  assert.equal(d.soldeApres![11], d.soldeFin[11] - ECHEANCIER_URSSAF.reduce((a, x) => a + x, 0));
+});
