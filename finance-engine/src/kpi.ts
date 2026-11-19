@@ -4,7 +4,7 @@
 import type { EntreesMoteur } from './types.ts';
 import { calculerPnl } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
-import { capaciteRemunerationAnnuelle } from './remuneration.ts';
+import { capaciteRemunerationTresorerie } from './remuneration.ts';
 
 export interface Kpis {
   /** 1. Cash disponible à date : solde de fin du mois en cours (ou du dernier mois actif si non précisé). */
@@ -44,7 +44,7 @@ export interface Kpis {
  * @param moisCourant Mois en cours (0-11). Les horizons 3 / 6 / 12 mois partent de la fin de ce mois.
  *   -1 (défaut) = début d'exercice : 3 mois = fin mars (comportement historique).
  */
-export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1): Kpis {
+export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1, moisClotureIndex = -1): Kpis {
   const { parametrage: p } = entrees;
   const pnl = calculerPnl(entrees.pnl);
   const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
@@ -72,7 +72,7 @@ export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1): Kpis {
     tauxMarque: tmcv,
     resultatPrevisionnel: pnl.annuel.resultatNet,
     seuilRentabilite,
-    capaciteRemunerationMensuelle: capaciteRemunerationAnnuelle(entrees) / 12,
+    capaciteRemunerationMensuelle: capaciteRemunerationTresorerie(entrees, moisClotureIndex).mensuelle,
     creancesClients: entrees.creancesClients ?? 0,
     excedentBrutExploitation: pnl.annuel.ebe,
     cashflowGenere: pnl.annuel.caf,

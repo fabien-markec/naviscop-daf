@@ -122,19 +122,21 @@ test('rémunération du dirigeant — plus comptée deux fois dans l’alerte et
   const caf = calculerPnl(e.pnl).annuel.caf;
   assert.equal(caf, (5000 - 1000 - 2500) * 12); // 18 000 : la rému est déjà déduite
   assert.equal(capaciteRemunerationAnnuelle(e), caf + 2500 * 12);
-  // Coût visé 2 500 × 1,45 × 12 = 43 500 ≤ 48 000 : finançable, pas d'alerte.
+  // Formule de Michaël : trésorerie fin d'année 12 561 + 12 × 1 500 = 30 561 ; + 30 000 déjà saisis ;
+  // − seuil 2 × 3 500 = 7 000 → enveloppe 53 561 ; 30 000 + 23 561 / 1,45 = 46 249 → 3 854 €/mois.
   assert.ok(!evaluerAlertes(e).some((a) => a.code === 'remuneration_insuffisante'));
   const cap = calculerCapaciteRemuneration(e, 2500, 0.45);
-  assert.equal(cap.capaciteActuelleMensuelle, 4000);
+  assert.equal(cap.capaciteActuelleMensuelle, 3854);
   assert.equal(cap.dejaVerseMensuel, 2500);
   assert.equal(cap.lignes[0].financableMaintenant, true);
 });
 
 test('rémunération du dirigeant — l’alerte reste si l’activité ne suit pas', () => {
-  const e = fusionnerPrevisionnels(base(3000, 2500), [
+  const e = fusionnerPrevisionnels(base(1500, 2500), [
     charge('zoe', 'Salaire Zoé', 2500, 0, { estFixe: true, categorie: 'remunerationDirigeant' }),
   ]);
-  // Capacité = 3 000 × 12 = 36 000 < 43 500 visés (charges comprises).
+  // Trésorerie fin d'année 12 561 − 12 × 1 000 = 561 ; + 30 000 − seuil 5 000 = 25 561 ;
+  // 30 000 − 4 439 / 1,45 = 26 939 → 2 245 €/mois < 2 500 visés.
   assert.ok(evaluerAlertes(e).some((a) => a.code === 'remuneration_insuffisante'));
 });
 

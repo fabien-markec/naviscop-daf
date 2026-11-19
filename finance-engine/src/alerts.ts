@@ -6,7 +6,7 @@ import type { EntreesMoteur } from './types.ts';
 import { MOIS } from './types.ts';
 import { calculerPnl, chargesFixesAnnuelles } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
-import { capaciteRemunerationAnnuelle, tauxChargesDirigeant } from './remuneration.ts';
+import { capaciteRemunerationTresorerie } from './remuneration.ts';
 import { calculerCashDisponible } from './cash-disponible.ts';
 import { tresorerieApresFiscalite } from './profil-fiscal.ts';
 
@@ -129,15 +129,14 @@ export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): A
     });
   }
 
-  // Rémunération du dirigeant non finançable : on compare le coût de la rémunération visée
-  // (charges sociales comprises) à ce que l'activité peut consacrer au dirigeant, en réintégrant
-  // ce qui lui est déjà versé dans le résultat (sinon la rémunération est comptée deux fois).
-  const coutCibleAnnuel = p.objectifRemunerationMensuelle * (1 + tauxChargesDirigeant(entrees)) * 12;
-  if (coutCibleAnnuel > 0 && capaciteRemunerationAnnuelle(entrees) < coutCibleAnnuel) {
+  // Rémunération visée au-delà de la capacité (formule de Michaël : trésorerie de fin d'année
+  // + rémunération déjà saisie − seuil minimal, charges sociales du supplément comprises).
+  const cap = capaciteRemunerationTresorerie(entrees, moisClotureIndex);
+  if (p.objectifRemunerationMensuelle > 0 && cap.mensuelle < p.objectifRemunerationMensuelle) {
     alertes.push({
       code: 'remuneration_insuffisante',
       niveau: 'orange',
-      message: `Votre activité ne dégage pas encore assez pour financer votre rémunération de ${eur(p.objectifRemunerationMensuelle)} par mois (charges sociales comprises) de façon durable.`,
+      message: `Votre trésorerie ne permet pas de vous verser durablement ${eur(p.objectifRemunerationMensuelle)} par mois : votre capacité est d'environ ${eur(cap.mensuelle)} par mois (trésorerie prévue fin d'année + rémunération déjà saisie − matelas de sécurité).`,
     });
   }
 
@@ -232,13 +231,13 @@ export function evaluerObjectifsAtteints(entrees: EntreesMoteur, moisClotureInde
     });
   }
 
-  // Rémunération du dirigeant finançable.
-  const coutCibleAnnuel = p.objectifRemunerationMensuelle * (1 + tauxChargesDirigeant(entrees)) * 12;
-  if (coutCibleAnnuel > 0 && capaciteRemunerationAnnuelle(entrees) >= coutCibleAnnuel) {
+  // Rémunération visée finançable par la trésorerie (formule de Michaël).
+  const cap = capaciteRemunerationTresorerie(entrees, moisClotureIndex);
+  if (p.objectifRemunerationMensuelle > 0 && cap.mensuelle >= p.objectifRemunerationMensuelle) {
     ok.push({
       code: 'remuneration_financee',
-      message: `Votre activité finance votre rémunération de ${eur(p.objectifRemunerationMensuelle)} par mois, charges sociales comprises.`,
-      deJustesse: capaciteRemunerationAnnuelle(entrees) < coutCibleAnnuel * 1.1,
+      message: `Votre trésorerie finance votre rémunération de ${eur(p.objectifRemunerationMensuelle)} par mois : capacité d'environ ${eur(cap.mensuelle)} par mois.`,
+      deJustesse: cap.mensuelle < p.objectifRemunerationMensuelle * 1.1,
     });
   }
 

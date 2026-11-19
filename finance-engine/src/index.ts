@@ -43,7 +43,7 @@ export function calculerTableauDeBord(entrees: EntreesMoteur, moisClotureIndex =
   return {
     pnl: calculerPnl(entrees.pnl),
     tresorerie: calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, moisDuSolde(entrees.parametrage.dateSoldeInitial)),
-    kpis: calculerKpis(entrees, moisCourant ?? -1),
+    kpis: calculerKpis(entrees, moisCourant ?? -1, moisClotureIndex),
     cashDisponible: calculerCashDisponible(entrees, moisCourant),
     alertes: evaluerAlertes(entrees, moisClotureIndex),
     objectifsAtteints: evaluerObjectifsAtteints(entrees, moisClotureIndex),
