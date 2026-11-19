@@ -40,6 +40,36 @@ Pour que le dossier de Zoé tombe juste une fois déployé, deux gestes sont à 
 
 ---
 
+## Revue complète de l'outil (19/11/2026)
+
+Relecture du moteur, de l'app et de l'import, puis passage des 14 pages sur 5 dossiers de test (IS, IR, micro, réalisé partiel, Zoé). Tout est corrigé sur la branche `fix/retours-michael-nov-lot1`, rien n'est déployé. Le point 8 ci-dessous est tranché comme proposé par Michaël (trésorerie après fiscalité en chiffre principal, solde avant échéances en dessous).
+
+**Corrigé**
+- **Sécurité (en ligne aujourd'hui) :** le lien d'invitation client permettait de prendre n'importe quel compte, DAF compris (il changeait le mot de passe d'un compte existant). Désormais : email imposé si l'invitation est nominative, mot de passe d'un compte existant jamais modifié, rôle DAF jamais rétrogradé. Le texte « Mot de passe oublié » ne promet plus la réinitialisation par lien. L'assistant refuse l'accès sans authentification serveur.
+- **Paramétrage :** après un rechargement de la page, le formulaire affichait les valeurs par défaut et « Enregistrer » écrasait le profil fiscal (échéancier URSSAF, taux, régime). La date de clôture est enfin enregistrée ; les champs s'enregistrent à la sortie du champ.
+- **Clôture :** une charge fixe ou une ligne saisie mois par mois démarrée avant le mois clôturé disparaissait entièrement à chaque avancée de clôture.
+- **Trésorerie :** le cash disponible et les tuiles du tableau de bord gardaient l'URSSAF, l'impôt et la TVA déjà prélevés (Zoé fin novembre : 51 367 € et non 67 163 €). Même solde partout désormais.
+- **IS :** le salaire du dirigeant ne sortait pas de la trésorerie et était compté deux fois s'il était aussi saisi ; la capacité de rémunération montait avec l'objectif saisi.
+- **Fiscalité :** échéancier saisi décalé par la périodicité trimestrielle ; crédit de TVA non imputé dans la même déclaration trimestrielle ; fiscalité projetée avant le démarrage du dossier ; alertes calculées sur le mois du calendrier.
+- **Exercice N+1 :** il repartait du solde initial de N au lieu de son solde de fin d'année, recopiait la date du solde, oubliait créances et investissements ; « Créer aussi l'exercice suivant » se trompait de dossier.
+- **Mode connecté :** les dossiers de démo s'affichaient pendant le chargement (et restaient en cas d'erreur) ; au-delà de 1 000 lignes en base, des mois revenaient à 0 puis étaient écrasés ; les écritures refusées par la base passaient sans message.
+- **Import FEC et balance :** balance avec solde bancaire posé au 1er janvier (flux comptés deux fois), TVA appliquée aux salaires, sous-totaux additionnés ; montants « 1.234,56 », dates illisibles, journaux d'à-nouveaux, virements internes, avoirs clients ; année du FEC enregistrée comme exercice ; FEC en ANSI.
+- **Divers :** import CSV de Rentabilité coupé sur la virgule décimale, TVA reproposée au changement de catégorie, scénarios qui modifiaient le réalisé et les emprunts, investissements futurs affichés, assistant qui gardait la conversation d'un autre dossier.
+
+**À trancher avec Michaël**
+- [ ] TVA payée le mois suivant (M+1) et URSSAF micro aussi : aujourd'hui projetées le mois même.
+- [ ] Import FEC : comptes 74 à 79 (subventions, produits financiers et exceptionnels, reprises) aujourd'hui comptés en CA, et 69 (IS) ignoré.
+- [ ] Exercice décalé (juillet → juin) : réindexer les mois depuis le début d'exercice ? (aujourd'hui signalé seulement).
+- [ ] À l'IR, la rémunération de l'exploitant réduit le résultat affiché alors qu'elle n'est pas déductible : présentation voulue ?
+- [ ] Seuil de rentabilité : il prend toutes les charges hors achats, l'alerte « charges fixes » seulement les charges fixes. Une seule définition ?
+- [ ] Cash disponible : compter le déblocage d'un emprunt à venir face à l'achat qu'il finance ?
+- [ ] Charges fixes déclarées à part (ancienne saisie) : les intégrer au plan de trésorerie ?
+- [ ] Prestations de services : TVA exigible à l'encaissement plutôt qu'à la facturation ?
+- [ ] Sous-traitance (604) en coûts directs pour le taux de marque ?
+- [ ] Zoé : avec une base appelée de 40 000 €, le taux de 38 % du bénéfice équivaut à 61 % de la base, ce qui paraît haut.
+- [ ] Client invité : peut-il modifier les données (saisies, paramétrage) ? La base le permet aujourd'hui.
+- [ ] Mot de passe oublié : envoi d'email (serveur SMTP à configurer) ou réinitialisation par le DAF ?
+
 ## Lot 1 : bugs de calcul (à corriger en premier, aucune décision à prendre)
 
 ### 1. Tableau de bord, vue « À aujourd'hui » : tout est faux [06:31 → 07:48, 09:15 → 09:35]
