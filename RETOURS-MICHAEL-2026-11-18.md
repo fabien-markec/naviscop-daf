@@ -60,11 +60,11 @@ Relecture du moteur, de l'app et de l'import, puis passage des 14 pages sur 5 do
 - [ ] TVA payée le mois suivant (M+1) et URSSAF micro aussi : aujourd'hui projetées le mois même.
 - [ ] Import FEC : comptes 74 à 79 (subventions, produits financiers et exceptionnels, reprises) aujourd'hui comptés en CA, et 69 (IS) ignoré.
 - [ ] Exercice décalé (juillet → juin) : réindexer les mois depuis le début d'exercice ? (aujourd'hui signalé seulement).
-- [ ] À l'IR, la rémunération de l'exploitant réduit le résultat affiché alors qu'elle n'est pas déductible : présentation voulue ?
-- [ ] Seuil de rentabilité : il prend toutes les charges hors achats, l'alerte « charges fixes » seulement les charges fixes. Une seule définition ?
+- [x] À l'IR, la rémunération de l'exploitant réduit le résultat affiché alors qu'elle n'est pas déductible : présentation voulue ? **Tranché (Fabien, 19/11) :** elle ne sort que du plan de trésorerie (IR et micro). Dans Rentabilité, ligne « Prélèvements de l'exploitant (hors résultat) » sous le résultat.
+- [x] Seuil de rentabilité : il prend toutes les charges hors achats, l'alerte « charges fixes » seulement les charges fixes. Une seule définition ? **Tranché (Fabien, 19/11) :** uniquement les charges marquées fixes (estimation conservée si aucune n'est marquée).
 - [ ] Cash disponible : compter le déblocage d'un emprunt à venir face à l'achat qu'il finance ?
 - [ ] Charges fixes déclarées à part (ancienne saisie) : les intégrer au plan de trésorerie ?
-- [ ] Prestations de services : TVA exigible à l'encaissement plutôt qu'à la facturation ?
+- [x] Prestations de services : TVA exigible à l'encaissement plutôt qu'à la facturation ? **Tranché (Fabien, 19/11) :** à renseigner dans le profil du dossier (Paramétrage) : TVA sur les débits, sur les encaissements, ou exonéré.
 - [ ] Sous-traitance (604) en coûts directs pour le taux de marque ?
 - [ ] Zoé : avec une base appelée de 40 000 €, le taux de 38 % du bénéfice équivaut à 61 % de la base, ce qui paraît haut.
 - [ ] Client invité : peut-il modifier les données (saisies, paramétrage) ? La base le permet aujourd'hui.
