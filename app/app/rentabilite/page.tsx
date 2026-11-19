@@ -9,10 +9,8 @@ import {
   resultatMensuel,
   categoriePnl,
   CATEGORIES_SANS_TVA,
-  tauxCotisationsSurBenefice,
   devinerTva,
   TAUX_TVA,
-  profilAvecTauxSurBenefice,
   montantSaisieMois,
   planAmortissement,
   echeancierEmprunt,
@@ -193,31 +191,6 @@ function ChampDelai({ valeur, onChange, className }: { valeur: number; onChange:
   );
 }
 
-/** Taux (en %) modifiable en place : affiché comme du texte souligné, champ au clic. */
-function ChampTaux({ valeur, onValider }: { valeur: number; onValider: (fraction: number) => void }) {
-  const pourcent = Math.round(valeur * 1000) / 10;
-  return (
-    <input
-      key={pourcent}
-      type="number"
-      step="0.5"
-      min="0"
-      max="90"
-      defaultValue={pourcent}
-      onClick={(e) => e.stopPropagation()}
-      onBlur={(e) => {
-        const v = Number(e.target.value.replace(',', '.'));
-        if (Number.isFinite(v) && v >= 0 && v <= 90 && v !== pourcent) onValider(v / 100);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
-      }}
-      title="Taux de cotisations sur le bénéfice : cliquez pour le modifier"
-      className="w-9 rounded-full bg-transparent px-0.5 text-center text-[10px] font-semibold text-brand underline decoration-dashed underline-offset-2 outline-none hover:bg-white focus:bg-white focus:no-underline"
-    />
-  );
-}
-
 const CATEGORIE_DE_LIGNE: Partial<Record<keyof LignePnlMensuelle, CategorieCharge>> = {
   achatsMarchandisesMp: 'achatsMarchandisesMp',
   autresAchatsChargesExternes: 'autresAchatsChargesExternes',
@@ -240,7 +213,7 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal, moisClotureIndex, exercice, majProfilFiscal } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal, moisClotureIndex, exercice } = useDossier();
   const annee = exercice || new Date().getFullYear();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
@@ -304,7 +277,7 @@ export default function RentabilitePage() {
     { key: 'salaires', label: 'Salaires et charges', kind: 'charge', cat: 'salairesEtCharges', val: (i) => pnlMensuel[i].salairesEtCharges },
     // Cotisations sociales calculées automatiquement (à l'IR : sur le bénéfice cumulé), comprises ci-dessus.
     ...(pnlMensuel.some((m) => (m.dontChargesSocialesAuto ?? 0) !== 0)
-      ? [{ key: 'cotisations', label: 'dont cotisations sociales', kind: 'dont' as const, val: (i: number) => pnlMensuel[i].dontChargesSocialesAuto ?? 0 }]
+      ? [{ key: 'cotisations', label: 'dont cotisations (appels URSSAF)', kind: 'dont' as const, val: (i: number) => pnlMensuel[i].dontChargesSocialesAuto ?? 0 }]
       : []),
     { key: 'ebe', label: "Excédent brut d'exploitation (EBE)", kind: 'solde', fort: true, val: (i) => rm[i].ebe },
     { key: 'ebeCumul', label: 'EBE cumulé', kind: 'cumul', val: (i) => cumuls.ebe[i] },
@@ -426,7 +399,7 @@ export default function RentabilitePage() {
   // D'où viennent ces cotisations (affiché dans le détail de « Salaires et charges »).
   const sourceCotisations =
     profilFiscal?.regimeFiscal === 'REEL_IR'
-      ? `calculées sur le bénéfice cumulé (${pct(tauxCotisationsSurBenefice(profilFiscal), 0)} du bénéfice, salaire de l’exploitant réintégré)`
+      ? 'appels URSSAF de l’échéancier du paramétrage'
       : profilFiscal?.regimeFiscal === 'MICRO'
         ? 'taux micro sur le chiffre d’affaires'
         : 'sur la rémunération visée du paramétrage';
@@ -565,16 +538,16 @@ export default function RentabilitePage() {
             cle: 'cotisations-auto',
             libelle: (
               <>
-                Cotisations sociales <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9.5px] font-medium text-emerald-700" title="Calculées automatiquement">auto</span>
+                Cotisations sociales <span className="rounded-full bg-emerald-100 px-1.5 py-px text-[9.5px] font-medium text-emerald-700" title="Reprises automatiquement du paramétrage">auto</span>
                 {profilFiscal?.regimeFiscal === 'REEL_IR' && (
-                  <span className="ml-1 inline-flex items-center rounded-full bg-brand/10 py-px pl-0.5 pr-1.5 text-[10px] font-semibold text-brand" title="Taux de cotisations sur le bénéfice : cliquez pour le modifier">
-                    <ChampTaux valeur={tauxCotisationsSurBenefice(profilFiscal)} onValider={(b) => majProfilFiscal(profilAvecTauxSurBenefice(profilFiscal, b))} />%
-                  </span>
+                  <Link href="/urssaf" className="ml-1 rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand hover:bg-brand/20" title="Échéancier, dates de prélèvement et régularisation estimée">
+                    échéancier
+                  </Link>
                 )}
               </>
             ),
-            sousTitre: profilFiscal?.regimeFiscal === 'REEL_IR' ? '% du bénéfice cumulé · cliquez sur le taux pour le modifier' : sourceCotisations,
-            titre: `Calculées automatiquement, ${sourceCotisations}. Pour les changer : taux de cotisations dans Paramétrage.`,
+            sousTitre: sourceCotisations,
+            titre: `Reprises automatiquement : ${sourceCotisations}. Pour les changer : échéancier dans Paramétrage ou page Échéancier URSSAF.`,
             valeurs: pnlMensuel.map((m) => m.dontChargesSocialesAuto ?? 0),
           })}
         {lignesInvest.map(({ mv, badge, valeurs }) =>

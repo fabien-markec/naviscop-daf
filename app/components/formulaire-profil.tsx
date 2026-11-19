@@ -271,7 +271,7 @@ export function FormulaireProfil({
           <div className="mt-4 max-w-md">
             <Champ
               label="Taux de cotisations sur le bénéfice"
-              hint="Part du bénéfice (avant cotisations, salaire de l’exploitant réintégré) qui part en cotisations. Défaut 31 % ; souvent plus pour une profession libérale (caisse de retraite). Sert au compte de résultat, calculé sur le bénéfice cumulé."
+              hint="Part du bénéfice (avant cotisations, salaire de l’exploitant réintégré) qui part en cotisations. Défaut 31 % ; souvent plus pour une profession libérale (caisse de retraite). Sert à estimer la régularisation URSSAF (page Échéancier URSSAF) ; le compte de résultat reprend les appels."
             >
               <Pourcent value={tauxBenefice} onChange={setTauxBenefice} />
             </Champ>
