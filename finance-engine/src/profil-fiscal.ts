@@ -114,6 +114,38 @@ const MOIS_FIN_TRIMESTRE = new Set([2, 5, 8, 11]); // Mars, Juin, Sept, Déc
  *  - trimestriel : l'accumulation du trimestre tombe à la fin du trimestre ;
  *  - annuel : tout tombe en décembre.
  */
+/** Échéancier saisi : 12 montants, mois par mois (complété par des zéros s'il est plus court). */
+function douzeMois(ech: number[]): number[] {
+  return Array.from({ length: 12 }, (_, i) => Number(ech[i]) || 0);
+}
+
+/**
+ * Un prélèvement fiscal projeté porte-t-il sur ce mois ? Pas sur un mois clôturé (le réalisé le
+ * contient), ni avant le mois du solde initial (le dossier ne suit pas encore la trésorerie).
+ */
+export function moisFiscalOuvert(mois: number, moisClotureIndex: number, moisDepart = 0): boolean {
+  return mois > moisClotureIndex && mois >= moisDepart;
+}
+
+/** TVA : le crédit d'un mois s'impute sur les autres mois de la même déclaration ; plancher à 0 par déclaration. */
+function echelonnerTva(solde: number[], periodicite: Periodicite): number[] {
+  if (periodicite === 'mensuel') return solde.map((v) => r(Math.max(0, v)));
+  const out = Array(12).fill(0);
+  if (periodicite === 'trimestriel') {
+    let cumul = 0;
+    for (let i = 0; i < 12; i++) {
+      cumul += solde[i];
+      if (MOIS_FIN_TRIMESTRE.has(i)) {
+        out[i] = r(Math.max(0, cumul));
+        cumul = 0;
+      }
+    }
+    return out;
+  }
+  out[11] = r(Math.max(0, solde.reduce((s, v) => s + v, 0)));
+  return out;
+}
+
 function echelonner(accrual: number[], periodicite: Periodicite): number[] {
   if (periodicite === 'mensuel') return accrual.map(r);
   const out = Array(12).fill(0);
@@ -159,20 +191,23 @@ export function projeterFiscalite(entrees: EntreesMoteur, profil: ProfilFiscal):
   } else if (profil.regimeFiscal === 'REEL_IR') {
     // Gérant TNS : soit un échéancier saisi à la main, soit un taux sur la rémunération.
     if (profil.chargesSociales.echeancierManuel?.some((v) => v > 0)) {
-      urssafAccrual = profil.chargesSociales.echeancierManuel.slice(0, 12);
+      urssafAccrual = douzeMois(profil.chargesSociales.echeancierManuel);
     } else {
       const taux = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
       urssafAccrual = Array(12).fill(remuMensuelle * taux);
     }
   } else if (profil.chargesSociales.echeancierManuel?.some((v) => v > 0)) {
     // REEL_IS avec un échéancier URSSAF saisi (gérant TNS) : repris tel quel.
-    urssafAccrual = profil.chargesSociales.echeancierManuel.slice(0, 12);
+    urssafAccrual = douzeMois(profil.chargesSociales.echeancierManuel);
   } else {
     // REEL_IS : cotisations du gérant TNS calculées sur la rémunération de M-1.
     const taux = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
     urssafAccrual = Array.from({ length: 12 }, (_, i) => (i === 0 ? 0 : remuMensuelle * taux));
   }
-  const urssaf = echelonner(urssafAccrual, profil.chargesSociales.periodicite);
+  // Échéancier saisi : chaque montant tombe le mois où il est prélevé (pas de regroupement par
+  // périodicité, qui le décalerait). Sinon, estimation regroupée selon la périodicité.
+  const urssafSaisi = profil.regimeFiscal !== 'MICRO' && !!profil.chargesSociales.echeancierManuel?.some((v) => v > 0);
+  const urssaf = urssafSaisi ? urssafAccrual.map(r) : echelonner(urssafAccrual, profil.chargesSociales.periodicite);
 
   // ---------- Impôt ----------
   let impotAccrual = Array(12).fill(0);
@@ -186,14 +221,14 @@ export function projeterFiscalite(entrees: EntreesMoteur, profil: ProfilFiscal):
   const impot =
     profil.regimeFiscal === 'MICRO' && profil.impot.versementLiberatoire
       ? echelonner(impotAccrual, profil.impot.periodicite)
-      : echImpot && echImpot.length === 12
-        ? echImpot.map(r)
+      : echImpot && echImpot.length > 0
+        ? douzeMois(echImpot).map(r)
         : Array(12).fill(0);
 
   // ---------- TVA ----------
   let tva = Array(12).fill(0);
   if (profil.tva.assujetti) {
-    const taux = profil.tva.taux || 0.2;
+    const taux = profil.tva.taux ?? 0.2;
     // Saisies : TVA au taux de chaque ligne (une ligne sans TVA n'en génère pas). Taux du dossier
     // sur le reste (réalisé importé ou saisi dans le plan). TVA récupérable sur les investissements
     // du mois déduite (crédit au-delà non reporté).
@@ -201,9 +236,9 @@ export function projeterFiscalite(entrees: EntreesMoteur, profil: ProfilFiscal):
       const collectee = (ca[i] - (m.dontCaSaisi ?? 0)) * taux + (m.dontTvaCollecteeSaisie ?? 0);
       const deductible =
         (achats[i] - (m.dontAchatsSaisis ?? 0)) * taux + (m.dontTvaDeductibleSaisie ?? 0) + (m.tvaDeductibleInvestissements ?? 0);
-      return Math.max(0, collectee - deductible);
+      return collectee - deductible;
     });
-    tva = echelonner(tvaAccrual, profil.tva.periodicite);
+    tva = echelonnerTva(tvaAccrual, profil.tva.periodicite);
   }
 
   const parMois = urssaf.map((u, i) => {
@@ -247,12 +282,13 @@ export interface TresorerieFiscale {
  */
 export function tresorerieApresFiscalite(entrees: EntreesMoteur, moisClotureIndex = -1): TresorerieFiscale | null {
   if (!entrees.profilFiscal) return null;
-  const treso = calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, moisDuSolde(entrees.parametrage.dateSoldeInitial));
+  const depart = moisDuSolde(entrees.parametrage.dateSoldeInitial);
+  const treso = calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, depart);
   const proj = projeterFiscalite(entrees, entrees.profilFiscal);
   let cumulFiscal = 0;
   let moisNegatifApres = -1;
   const parMois = treso.parMois.map((m, i) => {
-    const fiscal = i > moisClotureIndex ? proj.parMois[i].total : 0;
+    const fiscal = moisFiscalOuvert(i, moisClotureIndex, depart) ? proj.parMois[i].total : 0;
     cumulFiscal += fiscal;
     const soldeApres = r(m.soldeFin - cumulFiscal);
     if (moisNegatifApres === -1 && soldeApres < 0) moisNegatifApres = i;

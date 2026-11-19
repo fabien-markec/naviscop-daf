@@ -50,8 +50,9 @@ export function TableauTresorerie({
     ouvert?: boolean;
     trait?: boolean;
   }) => {
-    const aFin = o.solde ? o.valeurs[moisRef] : somme(o.valeurs, moisRef);
-    const annee = o.debutExercice ? o.valeurs[0] : o.solde ? o.valeurs[11] : somme(o.valeurs);
+    // Solde de début : sur une période cumulée, c'est le solde du premier mois suivi.
+    const aFin = o.debutExercice ? o.valeurs[detail.moisDepart] : o.solde ? o.valeurs[moisRef] : somme(o.valeurs, moisRef);
+    const annee = o.debutExercice ? o.valeurs[detail.moisDepart] : o.solde ? o.valeurs[11] : somme(o.valeurs);
     const taille = o.genre === 'detail' ? 'text-[12px]' : '';
     const fond = o.genre === 'detail' ? 'bg-navy/[0.025]' : '';
     const graisse = o.genre === 'fort' || o.genre === 'total' ? 'font-semibold' : '';

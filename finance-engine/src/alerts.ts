@@ -27,7 +27,8 @@ function pct(n: number): string {
   return `${Math.round(n * 100)} %`;
 }
 
-export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): Alerte[] {
+/** @param moisReference mois affiché (cash disponible à la fin de ce mois). Défaut : mois du calendrier. */
+export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1, moisReference?: number): Alerte[] {
   const { parametrage: p } = entrees;
   const pnl = calculerPnl(entrees.pnl);
   const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
@@ -53,7 +54,7 @@ export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): A
   }
 
   // 2. Cash réellement disponible faible malgré un solde bancaire positif.
-  const cd = calculerCashDisponible(entrees);
+  const cd = calculerCashDisponible(entrees, moisReference, undefined, moisClotureIndex);
   if (cd.soldeBancaire > 0 && cd.cashDisponible < 0) {
     alertes.push({
       code: 'cash_disponible_faible',
@@ -82,7 +83,7 @@ export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): A
   }
 
   // 3. Marge : sous l'objectif, et/ou en baisse alors que le CA monte.
-  if (pnl.annuel.tauxMarqueBrute < p.objectifTauxMarque) {
+  if (pnl.annuel.caHt > 0 && pnl.annuel.tauxMarqueBrute < p.objectifTauxMarque) {
     alertes.push({
       code: 'marge_insuffisante',
       niveau: pnl.annuel.tauxMarqueBrute < p.objectifTauxMarque * 0.75 ? 'rouge' : 'orange',

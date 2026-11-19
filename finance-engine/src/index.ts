@@ -48,8 +48,8 @@ export function calculerTableauDeBord(entrees: EntreesMoteur, moisClotureIndex =
     pnl: calculerPnl(entrees.pnl),
     tresorerie: calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, moisDuSolde(entrees.parametrage.dateSoldeInitial)),
     kpis: calculerKpis(entrees, moisCourant ?? -1, moisClotureIndex),
-    cashDisponible: calculerCashDisponible(entrees, moisCourant),
-    alertes: evaluerAlertes(entrees, moisClotureIndex),
+    cashDisponible: calculerCashDisponible(entrees, moisCourant, undefined, moisClotureIndex),
+    alertes: evaluerAlertes(entrees, moisClotureIndex, moisCourant),
     objectifsAtteints: evaluerObjectifsAtteints(entrees, moisClotureIndex),
   };
 }

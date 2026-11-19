@@ -9,7 +9,7 @@
 import type { EntreesMoteur } from './types.ts';
 import { fusionnerPrevisionnels, type MouvementPrevisionnel, type CategorieCharge } from './previsionnel.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
-import { projeterFiscalite } from './profil-fiscal.ts';
+import { projeterFiscalite, moisFiscalOuvert } from './profil-fiscal.ts';
 
 export interface LigneDetailTreso {
   cle: string;
@@ -20,6 +20,8 @@ export interface LigneDetailTreso {
 }
 
 export interface DetailTresorerie {
+  /** Premier mois suivi (mois du solde initial). */
+  moisDepart: number;
   soldeDebut: number[];
   soldeFin: number[];
   variation: number[];
@@ -98,6 +100,19 @@ export function calculerDetailTresorerie(
 
   const realiseEnc = base.cash.map((c) => r(c.encaissements));
   const realiseDec = base.cash.map((c) => r(c.decaissements));
+  // Sorties ajoutées après les saisies (à l'IS : rémunération objectif versée par la société).
+  const sommeSaisies = (liste: LigneDetailTreso[]) => liste.reduce((acc, l) => plus(acc, l.valeurs), zero());
+  const dejaVentile = plus(
+    plus(realiseDec, sommeSaisies([...parCategorie.values()].flat())),
+    plus(sommeSaisies(dec.investissements), sommeSaisies(dec.banque)),
+  );
+  const remuParametrage = entrees.cash.map((c, i) => r(c.decaissements - dejaVentile[i]));
+  if (nonNul(remuParametrage)) {
+    parCategorie.set('remunerationDirigeant', [
+      ...(parCategorie.get('remunerationDirigeant') ?? []),
+      { cle: 'remu-objectif', libelle: 'Rémunération (objectif du paramétrage)', valeurs: remuParametrage },
+    ]);
+  }
   const groupesEnc = [
     nonNul(realiseEnc) ? { cle: 'realise-enc', libelle: 'Réalisé (import ou saisie du plan)', valeurs: realiseEnc } : null,
     groupe('clients', 'Encaissements clients', enc.clients),
@@ -112,8 +127,10 @@ export function calculerDetailTresorerie(
   ].filter(Boolean) as LigneDetailTreso[];
 
   const p = entrees.parametrage;
-  const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
+  const depart = moisDuSolde(p.dateSoldeInitial);
+  const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, depart);
   const detail: DetailTresorerie = {
+    moisDepart: depart,
     soldeDebut: treso.parMois.map((m) => r(m.soldeDebut)),
     soldeFin: treso.parMois.map((m) => r(m.soldeFin)),
     variation: treso.parMois.map((m) => r(m.variation)),
@@ -123,7 +140,7 @@ export function calculerDetailTresorerie(
 
   if (entrees.profilFiscal) {
     const proj = projeterFiscalite(entrees, entrees.profilFiscal);
-    const ouvert = (i: number) => i > moisClotureIndex;
+    const ouvert = (i: number) => moisFiscalOuvert(i, moisClotureIndex, depart);
     const lignes: LigneDetailTreso[] = [
       { cle: 'urssaf', libelle: 'URSSAF', valeurs: proj.parMois.map((m, i) => (ouvert(i) ? r(m.urssaf) : 0)) },
       { cle: 'impot', libelle: 'Impôt', valeurs: proj.parMois.map((m, i) => (ouvert(i) ? r(m.impot) : 0)) },

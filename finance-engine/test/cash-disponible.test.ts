@@ -66,9 +66,10 @@ test('cash dispo — TVA à venir déduite (profil à l’IS)', () => {
     profilFiscal: profil,
   };
   const cd = calculerCashDisponible(entrees, 10); // fin novembre, décembre à venir
-  // solde fin nov = 5000 + 11×12000 = 137000 ; TVA décembre = 10000×0.2 = 2000
-  assert.equal(cd.soldeBancaire, 137000);
+  // solde fin nov = 5000 + 11×12000 = 137000, moins la TVA déjà payée de janvier à novembre
+  // (11 × 2000) = 115000 ; TVA de décembre à venir = 10000×0.2 = 2000
+  assert.equal(cd.soldeBancaire, 115000);
   const tva = cd.deductions.find((d) => d.libelle.includes('TVA'));
   assert.equal(tva?.montant, 2000);
-  assert.equal(cd.cashDisponible, 135000);
+  assert.equal(cd.cashDisponible, 113000);
 });

@@ -11,7 +11,7 @@
  */
 import type { EntreesMoteur } from './types.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
-import { projeterFiscalite } from './profil-fiscal.ts';
+import { projeterFiscalite, moisFiscalOuvert } from './profil-fiscal.ts';
 import { tauxCotisationsSurBenefice } from './previsionnel.ts';
 import { calculerEcheancierUrssaf } from './urssaf.ts';
 
@@ -70,6 +70,8 @@ function analyserCash(
   moisRef: number,
   cashDisponible: number,
   treso: ReturnType<typeof calculerTresorerie>,
+  /** Solde prévu fin décembre, prélèvements fiscaux projetés déduits. */
+  soldeFinExercice: number,
 ): AnalyseCash {
   const p = entrees.parametrage;
   const points: PointAnalyseCash[] = [];
@@ -79,7 +81,6 @@ function analyserCash(
   const mobilisable = cashDisponible - matelas;
   const autonomieMois = decMoyen > 0 ? Math.max(0, cashDisponible) / decMoyen : 0;
   const encaissementsAVenir = Math.round(entrees.cash.slice(moisRef + 1).reduce((a, c) => a + c.encaissements, 0));
-  const soldeFinExercice = Math.round(treso.parMois[11].soldeFin);
 
   // 1. Matelas de sécurité.
   if (moisSecurite > 0 && decMoyen > 0) {
@@ -161,42 +162,54 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 /**
  * @param moisReference mois « en cours » (0-11). Défaut : mois calendaire courant.
  * @param soldeOverride force le solde bancaire de fin de mois (sinon pris du plan de trésorerie).
+ * @param moisClotureIndex dernier mois réalisé : ses sorties réelles (impôts compris) sont dans le
+ *   relevé ; seuls les mois suivants reçoivent la fiscalité et la rémunération projetées.
  */
 export function calculerCashDisponible(
   entrees: EntreesMoteur,
   moisReference?: number,
   soldeOverride?: number,
+  moisClotureIndex = -1,
 ): CashDisponible {
   const p = entrees.parametrage;
-  const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
-
+  const depart = moisDuSolde(p.dateSoldeInitial);
+  const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, depart);
   const moisRef = clamp(moisReference ?? new Date().getMonth(), 0, 11);
-  const soldeBancaire = r(soldeOverride ?? treso.parMois[moisRef].soldeFin);
-  const nbMoisRestants = 11 - moisRef; // mois strictement à venir jusqu'à décembre
-
-  // Fiscalité projetée à venir (somme des mois suivants).
   const proj = entrees.profilFiscal ? projeterFiscalite(entrees, entrees.profilFiscal) : null;
-  let tvaFutur = 0, urssafFutur = 0, impotFutur = 0;
-  if (proj) {
-    for (let m = moisRef + 1; m <= 11; m++) {
-      tvaFutur += proj.parMois[m].tva;
-      urssafFutur += proj.parMois[m].urssaf;
-      impotFutur += proj.parMois[m].impot;
-    }
-  }
+  const ouvert = (m: number) => !!proj && moisFiscalOuvert(m, moisClotureIndex, depart);
 
-  // Rémunération à venir : objectif mensuel × mois restants.
-  const remuFutur = (p.objectifRemunerationMensuelle || 0) * nbMoisRestants;
-  // Charges à venir : toutes les sorties du plan des mois suivants, hors rémunération du dirigeant
-  // (déjà sur sa ligne). S'y ajoutent les charges fixes déclarées à part (hors saisies), qui ne
-  // figurent pas dans le plan de trésorerie.
-  let chargesFutur = 0;
+  // Solde bancaire à la fin du mois de référence : les prélèvements fiscaux projetés des mois déjà
+  // passés (non clôturés) en sont déduits, comme dans le plan de trésorerie « après fiscalité ».
+  let fiscalPasse = 0;
+  for (let m = 0; m <= moisRef; m++) if (ouvert(m)) fiscalPasse += proj!.parMois[m].total;
+  const soldeBancaire = r(soldeOverride ?? treso.parMois[moisRef].soldeFin - fiscalPasse);
+
+  // Mois à venir jusqu'à décembre. Mois déjà clôturés (vue sur un mois antérieur à la clôture) :
+  // leurs sorties réelles, impôts et rémunération compris. Mois projetés : sorties du plan, plus
+  // fiscalité et rémunération projetées.
+  let tvaFutur = 0, urssafFutur = 0, impotFutur = 0, remuPlan = 0, chargesFutur = 0, moisProjetes = 0;
   for (let m = moisRef + 1; m <= 11; m++) {
     const c = entrees.cash[m];
-    chargesFutur += Math.max(0, c.decaissements - (c.dontRemunerationDirigeant ?? 0));
+    if (m <= moisClotureIndex) {
+      chargesFutur += c.decaissements;
+      continue;
+    }
+    moisProjetes++;
+    if (ouvert(m)) {
+      tvaFutur += proj!.parMois[m].tva;
+      urssafFutur += proj!.parMois[m].urssaf;
+      impotFutur += proj!.parMois[m].impot;
+    }
+    // La rémunération du dirigeant a sa propre ligne : hors « Charges à venir ».
+    const remu = c.dontRemunerationDirigeant ?? 0;
+    remuPlan += remu;
+    chargesFutur += Math.max(0, c.decaissements - remu);
   }
+  // Rémunération à venir : celle prévue au plan, ou l'objectif mensuel s'il est plus élevé.
+  const remuFutur = Math.max((p.objectifRemunerationMensuelle || 0) * moisProjetes, remuPlan);
+  // Charges fixes déclarées à part (hors saisies) : absentes du plan de trésorerie.
   const chargesFixesDeclarees = (entrees.chargesFixes ?? []).filter((c) => c.origine !== 'saisie').reduce((acc, c) => acc + c.montant, 0);
-  chargesFutur += chargesFixesDeclarees * nbMoisRestants;
+  chargesFutur += chargesFixesDeclarees * moisProjetes;
 
   const deductions: LigneCashDisponible[] = [
     { libelle: 'TVA à venir', montant: r(tvaFutur), saisi: false },
@@ -208,12 +221,14 @@ export function calculerCashDisponible(
 
   const totalEngage = deductions.reduce((acc, d) => acc + d.montant, 0);
   const cashDisponible = soldeBancaire - totalEngage;
+  let fiscalAnnee = 0;
+  for (let m = 0; m <= 11; m++) if (ouvert(m)) fiscalAnnee += proj!.parMois[m].total;
   return {
     moisReference: moisRef,
     soldeBancaire,
     deductions,
     totalEngage,
     cashDisponible,
-    analyse: analyserCash(entrees, moisRef, cashDisponible, treso),
+    analyse: analyserCash(entrees, moisRef, cashDisponible, treso, Math.round(treso.parMois[11].soldeFin - fiscalAnnee)),
   };
 }

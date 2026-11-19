@@ -83,7 +83,8 @@ export function calculerTresorerie(
     }
   }
 
-  const moisActifs = cash.filter((m) => m.decaissements > 0);
+  // Mois suivis seulement (à partir du mois du solde initial).
+  const moisActifs = cash.filter((m, i) => i >= debut && m.decaissements > 0);
   const decaissementMensuelMoyen =
     moisActifs.length === 0
       ? 0

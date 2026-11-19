@@ -34,7 +34,7 @@ export function dernierMoisActif(entrees: EntreesMoteur): number {
 export function synthetiserMois(entrees: EntreesMoteur, moisIndex: number): SyntheseMensuelle {
   const i = Math.max(0, Math.min(11, moisIndex));
   const treso = calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash, moisDuSolde(entrees.parametrage.dateSoldeInitial));
-  const cd = calculerCashDisponible(entrees);
+  const cd = calculerCashDisponible(entrees, i);
   const m = entrees.pnl[i];
   const caMois = m.caHt;
   const tauxMois = caMois > 0 ? margeBrute(m) / caMois : 0;
