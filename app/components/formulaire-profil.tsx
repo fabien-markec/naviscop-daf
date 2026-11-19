@@ -129,6 +129,10 @@ export function FormulaireProfil({
   const [nature, setNature] = useState<NatureMicro>(profilInitial?.chargesSociales.natureMicro ?? 'BIC_PRESTA');
   const [tauxMicro, setTauxMicro] = useState(profilInitial?.chargesSociales.tauxMicroSocial ?? TAUX_MICRO_SOCIAL['BIC_PRESTA']);
   const [tauxTns, setTauxTns] = useState(profilInitial?.chargesSociales.tauxTnsSurRemuneration ?? 0.45);
+  // IR : part du bénéfice qui part en cotisations (défaut : déduite du taux TNS, 45 % → 31 %).
+  const [tauxBenefice, setTauxBenefice] = useState(
+    profilInitial?.chargesSociales.tauxSurBenefice ?? (profilInitial?.chargesSociales.tauxTnsSurRemuneration ?? 0.45) / (1 + (profilInitial?.chargesSociales.tauxTnsSurRemuneration ?? 0.45)),
+  );
   const [csManuel, setCsManuel] = useState(!!profilInitial?.chargesSociales.echeancierManuel?.some((v) => v > 0));
   const [csEch, setCsEch] = useState<number[]>(profilInitial?.chargesSociales.echeancierManuel ?? Array(12).fill(0));
 
@@ -159,8 +163,12 @@ export function FormulaireProfil({
       chargesSociales: {
         periodicite: csPeriode,
         ...(regime === 'MICRO' ? { natureMicro: nature, tauxMicroSocial: tauxMicro } : {}),
-        // À l'IR, le taux sert toujours au résultat (cotisations sur le bénéfice cumulé), même avec un échéancier.
-        ...(regime === 'REEL_IS' || regime === 'REEL_IR' ? { tauxTnsSurRemuneration: tauxTns } : {}),
+        ...(regime === 'REEL_IS' ? { tauxTnsSurRemuneration: tauxTns } : {}),
+        // À l'IR : taux saisi en % du bénéfice (sert au résultat, même avec un échéancier) ; le taux
+        // sur la rémunération en est déduit pour la capacité de rémunération (t = b / (1 − b)).
+        ...(regime === 'REEL_IR'
+          ? { tauxSurBenefice: tauxBenefice, tauxTnsSurRemuneration: Math.round((tauxBenefice / (1 - Math.min(0.9, tauxBenefice))) * 10000) / 10000 }
+          : {}),
         ...(regime === 'REEL_IR' && csManuel ? { echeancierManuel: csEch } : {}),
       },
       impot: {
@@ -262,10 +270,10 @@ export function FormulaireProfil({
         {regime === 'REEL_IR' && (
           <div className="mt-4 max-w-md">
             <Champ
-              label="Taux de cotisations TNS"
-              hint={`≈ 45 % de la rémunération nette, soit ${Math.round((tauxTns / (1 + tauxTns)) * 100)} % du bénéfice. Sert au compte de résultat : cotisations calculées sur le bénéfice cumulé.`}
+              label="Taux de cotisations sur le bénéfice"
+              hint="Part du bénéfice (avant cotisations, salaire de l’exploitant réintégré) qui part en cotisations. Défaut 31 % ; souvent plus pour une profession libérale (caisse de retraite). Sert au compte de résultat, calculé sur le bénéfice cumulé."
             >
-              <Pourcent value={tauxTns} onChange={setTauxTns} />
+              <Pourcent value={tauxBenefice} onChange={setTauxBenefice} />
             </Champ>
           </div>
         )}
