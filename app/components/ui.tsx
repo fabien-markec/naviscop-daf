@@ -23,6 +23,7 @@ const TONE = {
   positive: 'text-emerald-600',
   negative: 'text-rose-600',
   warning: 'text-amber-600',
+  info: 'text-brand',
 } as const;
 
 const TONE_BAR = {
@@ -30,6 +31,7 @@ const TONE_BAR = {
   positive: 'bg-emerald-400/60',
   negative: 'bg-rose-400/60',
   warning: 'bg-amber-400/60',
+  info: 'bg-brand/70',
 } as const;
 
 export function KpiCard({

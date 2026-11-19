@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, capaciteRemunerationTresorerie } from '@naviscop/finance-engine';
 import { useDossier } from '@/lib/dossier-context';
@@ -10,7 +10,6 @@ import { TresorerieRentabiliteChart } from '@/components/charts';
 import { CashDisponibleCard } from '@/components/enveloppes';
 import { ListeObjectifs } from '@/components/objectifs';
 import { SelecteurPeriode } from '@/components/periode';
-import { ChevronDown } from 'lucide-react';
 
 const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 
@@ -49,12 +48,19 @@ export default function DashboardPage() {
   // Capacité de rémunération : formule de Michaël (trésorerie de fin d'année + rémunération déjà saisie − seuil minimal).
   const capRemu = capaciteRemunerationTresorerie(entrees, moisClotureIndex);
   const sansPrevision = vue !== 'aujourdhui' && previsionnels.length === 0;
-  const [voyantsOuverts, setVoyantsOuverts] = useState(false);
-  const chartData = tresorerie.parMois.map((m, i) => ({
+  // Graphique arrêté au mois où l'on se situe (12 mois en « Prévision fin d'année »).
+  const finGraphique = vue === 'annee' ? 11 : moisRef;
+  const chartData = tresorerie.parMois.slice(0, finGraphique + 1).map((m, i) => ({
     mois: MOIS_COURT[i],
     solde: m.soldeFin,
     resultatCumule: pnl.resultatCumule[i],
   }));
+  // Mois sans aucune recette saisie (ni CA ni encaissement) alors que le dossier en a ailleurs :
+  // probable oubli de saisie, signalé en orange sur le graphique.
+  const aDesRecettes = entrees.pnl.some((m) => m.caHt > 0);
+  const moisSansSaisie = aDesRecettes
+    ? chartData.map((_, i) => i).filter((i) => entrees.pnl[i].caHt === 0 && entrees.cash[i].encaissements === 0)
+    : [];
 
   // 3 actions prioritaires : celles qui restent à mener (à faire ou en cours).
   const actionsPrioritaires = (planActions ?? [])
@@ -119,78 +125,7 @@ export default function DashboardPage() {
         ]}
       />
 
-      {/* Cash réellement disponible (pilier 1) + alertes et objectifs atteints */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <CashDisponibleCard data={cashDisponible} />
-        <div className="space-y-6">
-          <Section title="Alertes prioritaires">
-            <ListeAlertes alertes={alertes} />
-          </Section>
-          <Section title={`Objectifs atteints (${objectifsAtteints.length})`}>
-            <ListeObjectifs objectifs={objectifsAtteints} />
-          </Section>
-        </div>
-      </div>
-
-      <Section title="Trésorerie et rentabilité sur 12 mois">
-        <TresorerieRentabiliteChart data={chartData} moisRepere={vue === 'annee' ? undefined : MOIS_COURT[moisRef]} />
-      </Section>
-
-      {/* Rappel des actions à mener */}
-      <Section
-        title="Vos actions prioritaires"
-        action={
-          <Link href="/plan-action" className="text-xs font-medium text-brand hover:underline">
-            Voir le plan d’action
-          </Link>
-        }
-      >
-        {actionsPrioritaires.length === 0 ? (
-          <p className="text-sm text-slate-700">
-            Aucune action en attente. Les préconisations de l’analyse viendront alimenter cette liste.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {actionsPrioritaires.map((a) => (
-              <li
-                key={a.id}
-                className="flex items-start justify-between gap-3 rounded-xl border border-navy/[0.08] bg-white/60 px-3.5 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-navy">{a.action}</p>
-                  <p className="mt-0.5 truncate text-xs text-slate-700">
-                    {[a.responsable, a.echeance].filter(Boolean).join(' · ') || 'À planifier'}
-                  </p>
-                </div>
-                <span
-                  className={`flex-none rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                    STATUT_STYLE[a.statut] ?? STATUT_STYLE.a_faire
-                  }`}
-                >
-                  {STATUT_LABEL[a.statut] ?? 'À faire'}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      {/* Voyants (gestion + financiers) : repliés par défaut pour apurer le tableau de bord. */}
-      <button
-        onClick={() => setVoyantsOuverts((o) => !o)}
-        className="flex w-full items-center justify-between rounded-2xl border border-navy/10 bg-white/60 px-4 py-3 text-left"
-      >
-        <span className="text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-700">
-          Voyants détaillés (gestion & finances)
-        </span>
-        <span className="flex items-center gap-2 text-xs font-medium text-slate-600">
-          {voyantsOuverts ? 'Masquer' : 'Afficher'}
-          <ChevronDown className={`h-4 w-4 transition-transform ${voyantsOuverts ? 'rotate-180' : ''}`} />
-        </span>
-      </button>
-
-      {voyantsOuverts && (
-      <>
+      {/* Tous les indicateurs, visibles d'emblée (plus de bloc « Voyants détaillés » à déplier). */}
       {/* Voyants de gestion : est-ce que l'activité gagne de l'argent ? */}
       <div>
         <h2 className="mb-3 px-1 text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-700">
@@ -309,21 +244,88 @@ export default function DashboardPage() {
           <KpiCard
             label="Mois de tréso d’avance"
             value={kpis.moisTresorerieAvance.toFixed(1)}
-            hint={`objectif : ${entrees.parametrage.moisSecuriteTresorerie} mois (paramétrage)${kpis.moisTresorerieAvance >= entrees.parametrage.moisSecuriteTresorerie ? ' · atteint' : ''}`}
+            hint={`objectif : 6 mois${kpis.moisTresorerieAvance >= 6 ? ' · atteint' : ''}`}
             tone={
-              kpis.moisTresorerieAvance < 1
+              // Règle de Michaël (document du 19/11) : rouge < 2, orange 2 à 4, vert 4 à 6, bleu au-delà de 6.
+              kpis.moisTresorerieAvance < 2
                 ? 'negative'
-                : kpis.moisTresorerieAvance < entrees.parametrage.moisSecuriteTresorerie
+                : kpis.moisTresorerieAvance < 4
                   ? 'warning'
-                  : 'positive'
+                  : kpis.moisTresorerieAvance <= 6
+                    ? 'positive'
+                    : 'info'
             }
-            info={`Combien de mois de charges vous pourriez tenir avec la trésorerie actuelle, sans aucune rentrée d’argent. Objectif (matelas de sécurité du paramétrage) : ${entrees.parametrage.moisSecuriteTresorerie} mois. Vert : atteint ; orange : en dessous ; rouge : moins d’un mois.`}
+            info="Combien de mois de charges vous pourriez tenir avec la trésorerie actuelle, sans aucune rentrée d’argent. Objectif : 6 mois. Rouge : moins de 2 mois ; orange : de 2 à 4 ; vert : de 4 à 6 ; bleu : plus de 6."
           />
         </div>
       </div>
 
-      </>
-      )}
+
+      {/* Cash réellement disponible (pilier 1) + alertes et objectifs atteints */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <CashDisponibleCard data={cashDisponible} />
+        <div className="space-y-6">
+          <Section title="Alertes prioritaires">
+            <ListeAlertes alertes={alertes} />
+          </Section>
+          <Section title={`Objectifs atteints (${objectifsAtteints.length})`}>
+            <ListeObjectifs objectifs={objectifsAtteints} />
+          </Section>
+        </div>
+      </div>
+
+      <Section title={vue === 'annee' ? 'Trésorerie et rentabilité sur 12 mois' : `Trésorerie et rentabilité de janvier à fin ${nomMoisRef}`}>
+        <TresorerieRentabiliteChart
+          data={chartData}
+          moisRepere={vue === 'annee' ? undefined : MOIS_COURT[moisRef]}
+          moisSansSaisie={moisSansSaisie.map((i) => MOIS_COURT[i])}
+        />
+        {moisSansSaisie.length > 0 && (
+          <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
+            Zone orange : aucune recette saisie en {moisSansSaisie.map((i) => MOIS[i].toLowerCase()).join(', ')}. Il manque peut-être une saisie de données (Rentabilité, « + » du chiffre d’affaires).
+          </p>
+        )}
+      </Section>
+
+      {/* Rappel des actions à mener */}
+      <Section
+        title="Vos actions prioritaires"
+        action={
+          <Link href="/plan-action" className="text-xs font-medium text-brand hover:underline">
+            Voir le plan d’action
+          </Link>
+        }
+      >
+        {actionsPrioritaires.length === 0 ? (
+          <p className="text-sm text-slate-700">
+            Aucune action en attente. Les préconisations de l’analyse viendront alimenter cette liste.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {actionsPrioritaires.map((a) => (
+              <li
+                key={a.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-navy/[0.08] bg-white/60 px-3.5 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-navy">{a.action}</p>
+                  <p className="mt-0.5 truncate text-xs text-slate-700">
+                    {[a.responsable, a.echeance].filter(Boolean).join(' · ') || 'À planifier'}
+                  </p>
+                </div>
+                <span
+                  className={`flex-none rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    STATUT_STYLE[a.statut] ?? STATUT_STYLE.a_faire
+                  }`}
+                >
+                  {STATUT_LABEL[a.statut] ?? 'À faire'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
 
       {/* Où part l'argent + dépendance client */}
       {(topChargesFixes.length > 0 || topClients.length > 0) && (
