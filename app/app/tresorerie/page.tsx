@@ -1,19 +1,20 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { MOIS, tresorerieApresFiscalite } from '@naviscop/finance-engine';
+import { MOIS, tresorerieApresFiscalite, calculerDetailTresorerie } from '@naviscop/finance-engine';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { useDossier } from '@/lib/dossier-context';
 import { eur } from '@/lib/format';
 import { PageHeader, Section } from '@/components/ui';
 import { FluxChart } from '@/components/charts';
+import { TableauTresorerie } from '@/components/tableau-tresorerie';
 
 const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 import { CashDisponibleCard } from '@/components/enveloppes';
 import { ProjectionFiscale } from '@/components/projection-fiscale';
 
 export default function TresoreriePage() {
-  const { tableauDeBord, entrees, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, moisRef, vuePeriode } = useDossier();
+  const { tableauDeBord, entrees, entreesReel, profilFiscal, moisClotureIndex, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, moisRef, vuePeriode, exercice } = useDossier();
   const { tresorerie, cashDisponible } = tableauDeBord;
   const [projOuverte, setProjOuverte] = useState(false);
 
@@ -32,6 +33,11 @@ export default function TresoreriePage() {
     setMntOp(0);
   };
   const tresoFiscale = useMemo(() => tresorerieApresFiscalite(entrees, moisClotureIndex ?? -1), [entrees, moisClotureIndex]);
+  // Détail par origine (même présentation que le résultat détaillé de Rentabilité).
+  const detailTreso = useMemo(
+    () => calculerDetailTresorerie(entreesReel, previsionnels, entrees, moisClotureIndex ?? -1, exercice),
+    [entreesReel, previsionnels, entrees, moisClotureIndex, exercice],
+  );
 
   const chartData = tresorerie.parMois.map((m, i) => ({
     // Abréviations uniques (« Juin », « Juil ») : avec « Jui » en double, le repère du mois ne se plaçait pas.
@@ -69,58 +75,13 @@ export default function TresoreriePage() {
         </div>
       )}
 
-      <Section title="Détail mensuel">
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Mois</th>
-                <th className="!text-right">Solde début</th>
-                <th className="!text-right">Encaissements</th>
-                <th className="!text-right">Décaissements</th>
-                <th className="!text-right">Variation</th>
-                <th className="!text-right">Solde fin</th>
-                {tresoFiscale && <th className="!text-right">Prélèvements fiscaux</th>}
-                {tresoFiscale && <th className="!text-right">Solde après fiscalité</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {tresorerie.parMois.map((m, i) => {
-                const critique = critiquePertinent && i === tresorerie.moisCritiqueIndex;
-                const tf = tresoFiscale?.parMois[i];
-                return (
-                  <tr
-                    key={i}
-                    className={
-                      vuePeriode !== 'annee' && i === moisRef
-                        ? 'bg-brand/[0.16] font-semibold [&>td:first-child]:shadow-[inset_3px_0_0_#0062B8]'
-                        : critique
-                          ? 'bg-rose-50'
-                          : ''
-                    }
-                    title={vuePeriode !== 'annee' && i === moisRef ? 'Mois sur lequel vous vous situez' : undefined}
-                  >
-                    <td className="font-medium text-slate-800">
-                      {MOIS[i]}
-                      {vuePeriode !== 'annee' && i === moisRef && (
-                        <span className="ml-2 rounded-full bg-brand px-1.5 py-px text-[9.5px] font-semibold text-white">
-                          {vuePeriode === 'aujourdhui' ? 'en cours' : 'repère'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="num text-slate-700">{eur(m.soldeDebut)}</td>
-                    <td className="num text-emerald-600">{eur(m.encaissements)}</td>
-                    <td className="num text-rose-600">{eur(m.decaissements)}</td>
-                    <td className={`num ${m.variation < 0 ? 'text-rose-600' : 'text-slate-700'}`}>{eur(m.variation)}</td>
-                    <td className={`num font-semibold ${m.soldeFin < 0 ? 'text-rose-600' : 'text-navy'}`}>{eur(m.soldeFin)}</td>
-                    {tf && <td className="num text-rose-600">{tf.fiscal ? `− ${eur(tf.fiscal)}` : '—'}</td>}
-                    {tf && <td className={`num font-semibold ${tf.soldeApres < 0 ? 'text-rose-600' : 'text-navy'}`}>{eur(tf.soldeApres)}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+      <Section title={`Plan de trésorerie détaillé${vuePeriode !== 'annee' ? ` · repère fin ${MOIS[moisRef].toLowerCase()}` : ''}`}>
+        <TableauTresorerie
+          detail={detailTreso}
+          moisRef={moisRef}
+          finAnnee={vuePeriode === 'annee'}
+          moisCritique={critiquePertinent ? tresorerie.moisCritiqueIndex : undefined}
+        />
         {critiquePertinent ? (
           <p className="mt-4 text-xs text-slate-700">
             Mois critique : <span className="text-amber-600">{MOIS[tresorerie.moisCritiqueIndex]}</span>{' '}
