@@ -42,6 +42,8 @@ export interface LignePnlMensuelle {
    * Sert au poids des charges fixes : seules les charges réellement fixes comptent. Optionnel.
    */
   dontChargesFixes?: number;
+  /** TVA récupérable sur les investissements achetés ce mois : déduite de la TVA projetée. Optionnel. */
+  tvaDeductibleInvestissements?: number;
   /** Part de `salairesEtCharges` qui rémunère le dirigeant (saisie ou reprise automatique). Optionnel. */
   dontRemunerationDirigeant?: number;
   /** Part de `salairesEtCharges` = charges sociales reprises automatiquement du paramétrage. Optionnel. */

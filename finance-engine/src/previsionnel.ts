@@ -7,6 +7,14 @@
 import type { EntreesMoteur, LignePnlMensuelle, LigneCashMensuelle } from './types.ts';
 import { projeterFiscalite, type ProfilFiscal } from './profil-fiscal.ts';
 import { resultatNet } from './pnl.ts';
+import {
+  planAmortissement,
+  echeancierEmprunt,
+  investissementValide,
+  lireDate,
+  montantTtcInvestissement,
+  type DetailInvestissement,
+} from './investissements.ts';
 
 export type TypePrevisionnel = 'facture_a_venir' | 'charge_prevue' | 'investissement' | 'mouvement_bancaire';
 
@@ -75,6 +83,12 @@ export interface MouvementPrevisionnel {
    * de base. Une ligne saisie librement mois par mois a un montant de base à 0.
    */
   montantsMois?: (number | null)[];
+  /**
+   * Investissement (type = investissement) : dates, durée d'amortissement, TVA récupérable et
+   * emprunt éventuel. Renseigné, il pilote tout (dotations, achat, emprunt) ; `moisIndex` est
+   * alors ignoré (0 pour un achat d'une année précédente).
+   */
+  investissement?: DetailInvestissement;
 }
 
 /**
@@ -103,13 +117,22 @@ export function fusionnerPrevisionnels(
   base: EntreesMoteur,
   mouvements: MouvementPrevisionnel[],
   moisClotureIndex = -1,
+  /** Année de l'exercice (pour situer les dates des investissements). Défaut : année en cours. */
+  exercice?: number,
 ): EntreesMoteur {
   const pnl: LignePnlMensuelle[] = base.pnl.map((m) => ({ ...m }));
   const cash: LigneCashMensuelle[] = base.cash.map((m) => ({ ...m }));
   // Les charges saisies « fixe » alimentent aussi la liste des charges fixes (cash réellement disponible).
   const chargesFixes = [...(base.chargesFixes ?? [])];
 
+  const annee = exercice || new Date().getFullYear();
+
   for (const mv of mouvements) {
+    // Investissement détaillé : piloté par ses dates, y compris acheté une année précédente.
+    if (mv.type === 'investissement' && investissementValide(mv)) {
+      appliquerInvestissement(mv, annee, moisClotureIndex, pnl, cash, chargesFixes);
+      continue;
+    }
     const i = mv.moisIndex;
     if (i < 0 || i > 11) continue;
     // Mois clôturé : la prévision est remplacée par le réalisé, on ignore le mouvement.
@@ -175,6 +198,51 @@ export function fusionnerPrevisionnels(
   }
 
   return { ...base, pnl, cash, chargesFixes };
+}
+
+/**
+ * Effets d'un investissement sur les mois non clôturés de l'exercice :
+ *  - résultat : dotations aux amortissements (plan linéaire) et intérêts de l'emprunt ;
+ *  - trésorerie : achat TTC au mois d'achat, déblocage de l'emprunt le même mois, mensualités ;
+ *  - TVA récupérable de l'achat, déduite de la TVA projetée ;
+ *  - mensualité de l'emprunt dans les charges fixes à payer (cash disponible).
+ */
+function appliquerInvestissement(
+  mv: MouvementPrevisionnel,
+  annee: number,
+  moisClotureIndex: number,
+  pnl: LignePnlMensuelle[],
+  cash: LigneCashMensuelle[],
+  chargesFixes: NonNullable<EntreesMoteur['chargesFixes']>,
+): void {
+  const inv = mv.investissement!;
+  const plan = planAmortissement(mv, annee);
+  for (let m = moisClotureIndex + 1; m < 12; m++) pnl[m].amortissements += plan.parMois[m];
+
+  const achat = lireDate(inv.dateAchat)!;
+  if (achat.a === annee && achat.m > moisClotureIndex) {
+    const ttc = montantTtcInvestissement(mv);
+    cash[achat.m].decaissements += ttc;
+    if (inv.tvaRecuperable ?? true) {
+      pnl[achat.m].tvaDeductibleInvestissements = (pnl[achat.m].tvaDeductibleInvestissements ?? 0) + (ttc - mv.montantHt);
+    }
+    if (inv.emprunt && inv.emprunt.montant > 0) cash[achat.m].encaissements += inv.emprunt.montant;
+  }
+
+  if (inv.emprunt && inv.emprunt.montant > 0) {
+    const ech = echeancierEmprunt(inv.emprunt, annee);
+    let resteAPayer = false;
+    for (let m = moisClotureIndex + 1; m < 12; m++) {
+      const e = ech.parMois[m];
+      if (e.echeance === 0) continue;
+      pnl[m].chargesFinancieres += e.interets;
+      cash[m].decaissements += e.echeance;
+      resteAPayer = true;
+    }
+    if (resteAPayer) {
+      chargesFixes.push({ id: `${mv.id}-emprunt`, libelle: `Échéance emprunt ${mv.libelle}`, montant: ech.mensualite, origine: 'saisie' });
+    }
+  }
 }
 
 /**

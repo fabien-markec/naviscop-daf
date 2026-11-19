@@ -99,7 +99,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Catégories de charges (classe 6), pour figer et cumuler mois par mois. */
 /** Lignes agrégées du compte de résultat (hors ventilations optionnelles « dont… »). */
-const CATEGORIES: Exclude<keyof LignePnlMensuelle, `dont${string}`>[] = [
+const CATEGORIES: Exclude<keyof LignePnlMensuelle, `dont${string}` | 'tvaDeductibleInvestissements'>[] = [
   'caHt', 'achatsMarchandisesMp', 'autresAchatsChargesExternes', 'salairesEtCharges',
   'impotsEtTaxes', 'chargesFinancieres', 'chargesExceptionnelles', 'amortissements',
 ];
