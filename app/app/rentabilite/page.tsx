@@ -212,6 +212,9 @@ export default function RentabilitePage() {
   const previsionnelsResultat = previsionnels.filter((mv) => mv.type !== 'mouvement_bancaire' && mv.type !== 'investissement');
 
   const [catOuverte, setCatOuverte] = useState<keyof LignePnlMensuelle | null>(null);
+  // Saisies manuelles : menus déroulants repliés par défaut (document de Michaël, 19/11).
+  const [produitsOuverts, setProduitsOuverts] = useState(false);
+  const [chargesOuvertes, setChargesOuvertes] = useState(false);
   const [posteOuvert, setPosteOuvert] = useState<string | null>(null);
 
   // Saisie manuelle produit / charge.
@@ -625,12 +628,12 @@ export default function RentabilitePage() {
   const petitSelect =
     'rounded-lg border border-transparent bg-transparent px-1 py-1 text-[12px] text-slate-700 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none';
   const celluleLibelle = (mv: MouvementPrevisionnel) => (
-    <span className="flex items-center gap-1.5">
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
       <input
         key={mv.libelle}
         defaultValue={mv.libelle}
         onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== mv.libelle) majPrevisionnel(mv.id, { libelle: v }); }}
-        className="w-44 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-sm font-medium text-slate-800 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none"
+        className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-sm font-medium text-slate-800 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none"
       />
       {!libre(mv) && mv.montantsMois?.some((v) => v != null) && (
         <span className="flex-none rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand" title="Montant modifié sur certains mois dans le résultat détaillé">
@@ -652,6 +655,76 @@ export default function RentabilitePage() {
     <select value={valeur} onChange={(e) => onChange(Number(e.target.value))} className={petitSelect}>
       {MOIS.map((m, i) => (<option key={m} value={i}>{prefixe}{m}</option>))}
     </select>
+  );
+  const ligneProduit = (mv: MouvementPrevisionnel) => (
+    <li key={mv.id} className="rounded-xl border border-navy/[0.06] bg-white/60 px-2.5 py-2">
+      <div className="flex items-center gap-2">
+        {celluleLibelle(mv)}
+        {libre(mv) ? <span className="text-sm tabular-nums text-slate-700">{eur(totalSaisie(mv))}</span> : celluleMontant(mv)}
+        {boutonSupprimer(mv)}
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-[11px] text-slate-500">
+        {libre(mv) ? (
+          <span>mois par mois</span>
+        ) : (
+          <>
+            <span>Facturé</span>
+            {selectMois(mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisIndex: m }))}
+            <span>· Encaissé</span>
+            {selectMois(mv.moisEncaissement ?? mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisEncaissement: m }))}
+          </>
+        )}
+        <span>·</span>
+        <select
+          value={mv.statut ?? 'signee'}
+          onChange={(e) => majPrevisionnel(mv.id, { statut: e.target.value as 'signee' | 'prevue' })}
+          className={petitSelect}
+          title="Commande signée (sûre) ou seulement prévue"
+        >
+          <option value="signee">Signé</option>
+          <option value="prevue">Prévu</option>
+        </select>
+      </div>
+    </li>
+  );
+  const ligneCharge = (mv: MouvementPrevisionnel) => (
+    <li key={mv.id} className="rounded-xl border border-navy/[0.06] bg-white/60 px-2.5 py-2">
+      <div className="flex items-center gap-2">
+        {celluleLibelle(mv)}
+        {libre(mv) ? <span className="text-sm tabular-nums text-slate-700">{eur(totalSaisie(mv))}</span> : celluleMontant(mv)}
+        {boutonSupprimer(mv)}
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-1.5 text-[11px] text-slate-500">
+        {!libre(mv) && selectMois(mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisIndex: m }), mv.estFixe ? 'dès ' : '')}
+        <select
+          value={mv.categorie ?? 'autresAchatsChargesExternes'}
+          onChange={(e) => majPrevisionnel(mv.id, { categorie: e.target.value as CategorieCharge })}
+          className={`${petitSelect} max-w-[11rem]`}
+          title="Catégorie du compte de résultat"
+        >
+          {CATEGORIES_SAISIE.map((c) => (<option key={c.valeur} value={c.valeur}>{c.label}</option>))}
+        </select>
+        {!libre(mv) && (
+          <select
+            value={mv.estFixe ? 'fixe' : 'ponctuelle'}
+            onChange={(e) => majPrevisionnel(mv.id, { estFixe: e.target.value === 'fixe' })}
+            className={petitSelect}
+            title="Fixe (répétée chaque mois) ou ponctuelle"
+          >
+            <option value="ponctuelle">Ponctuelle</option>
+            <option value="fixe">Fixe</option>
+          </select>
+        )}
+        <select
+          value={mv.delaiPaiementJours ?? 0}
+          onChange={(e) => majPrevisionnel(mv.id, { delaiPaiementJours: Number(e.target.value) })}
+          className={petitSelect}
+          title="Délai de paiement (décale le décaissement)"
+        >
+          {[0, 30, 45, 60].map((d) => (<option key={d} value={d}>{d === 0 ? 'Comptant' : `${d} jours`}</option>))}
+        </select>
+      </div>
+    </li>
   );
   const boutonSupprimer = (mv: MouvementPrevisionnel) => (
     <button onClick={() => supprimerPrevisionnel(mv.id)} className="text-slate-600 hover:text-rose-600" aria-label="Supprimer" title="Supprimer">
@@ -890,137 +963,54 @@ export default function RentabilitePage() {
         </p>
       </Section>
 
-      {/* Saisies manuelles : un tableau pour les produits, un pour les charges */}
-      <Section title={`Produits saisis (${produitsSaisis.length})`}>
-        {produitsSaisis.length === 0 ? (
-          <p className="text-sm text-slate-700">Aucun produit saisi. Ajoutez vos factures à venir avec le formulaire ci-dessus ou le « + » du chiffre d’affaires.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Libellé</th>
-                  <th className="!text-right">Montant HT</th>
-                  <th>Facturé</th>
-                  <th>Encaissé</th>
-                  <th>Statut</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {produitsSaisis.map((mv) => (
-                  <tr key={mv.id}>
-                    <td>{celluleLibelle(mv)}</td>
-                    {libre(mv) ? (
-                      <>
-                        <td className="!text-right text-sm tabular-nums text-slate-700">{eur(totalSaisie(mv))}</td>
-                        <td className="text-xs text-slate-500">mois par mois</td>
-                        <td className="text-xs text-slate-500">
-                          {(mv.moisEncaissement ?? mv.moisIndex) === mv.moisIndex ? 'le mois même' : `${(mv.moisEncaissement ?? mv.moisIndex) - mv.moisIndex} mois plus tard`}
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="!text-right">{celluleMontant(mv)}</td>
-                        <td>{selectMois(mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisIndex: m }))}</td>
-                        <td>{selectMois(mv.moisEncaissement ?? mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisEncaissement: m }))}</td>
-                      </>
-                    )}
-                    <td>
-                      <select
-                        value={mv.statut ?? 'signee'}
-                        onChange={(e) => majPrevisionnel(mv.id, { statut: e.target.value as 'signee' | 'prevue' })}
-                        className={petitSelect}
-                        title="Commande signée (sûre) ou seulement prévue"
-                      >
-                        <option value="signee">Signé</option>
-                        <option value="prevue">Prévu</option>
-                      </select>
-                    </td>
-                    <td className="!text-right">{boutonSupprimer(mv)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+      {/* Saisies manuelles : deux colonnes repliables, produits et charges (charges fixes / ponctuelles). */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <section className="card p-5">
+          <button type="button" onClick={() => setProduitsOuverts((o) => !o)} className="flex w-full items-center justify-between text-left">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-700">Mes produits saisis ({produitsSaisis.length})</h2>
+            <ChevronRight className={`h-4 w-4 text-slate-500 transition-transform ${produitsOuverts ? 'rotate-90 text-brand' : ''}`} />
+          </button>
+          {produitsOuverts && (
+            <div className="mt-3">
+              {produitsSaisis.length === 0 ? (
+                <p className="text-sm text-slate-700">Aucun produit saisi. Ajoutez vos factures à venir avec le formulaire ci-dessus ou le « + » du chiffre d’affaires.</p>
+              ) : (
+                <ul className="space-y-2">{produitsSaisis.map((mv) => ligneProduit(mv))}</ul>
+              )}
+            </div>
+          )}
+        </section>
 
-      <Section title={`Charges saisies (${chargesSaisies.length})`}>
-        {chargesSaisies.length === 0 ? (
-          <p className="text-sm text-slate-700">Aucune charge saisie. Ajoutez vos charges avec le formulaire ci-dessus ou le « + » de chaque catégorie.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Libellé</th>
-                  <th className="!text-right">Montant HT</th>
-                  <th>Mois</th>
-                  <th>Catégorie</th>
-                  <th>Type</th>
-                  <th>Paiement</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {chargesSaisies.map((mv) => (
-                  <tr key={mv.id}>
-                    <td>{celluleLibelle(mv)}</td>
-                    {libre(mv) ? (
-                      <>
-                        <td className="!text-right text-sm tabular-nums text-slate-700">{eur(totalSaisie(mv))}</td>
-                        <td className="text-xs text-slate-500">mois par mois</td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="!text-right">{celluleMontant(mv)}</td>
-                        <td>{selectMois(mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisIndex: m }), mv.estFixe ? 'dès ' : '')}</td>
-                      </>
-                    )}
-                    <td>
-                      <select
-                        value={mv.categorie ?? 'autresAchatsChargesExternes'}
-                        onChange={(e) => majPrevisionnel(mv.id, { categorie: e.target.value as CategorieCharge })}
-                        className={`${petitSelect} max-w-[12rem]`}
-                        title="Catégorie du compte de résultat"
-                      >
-                        {CATEGORIES_SAISIE.map((c) => (<option key={c.valeur} value={c.valeur}>{c.label}</option>))}
-                      </select>
-                    </td>
-                    <td>
-                      {libre(mv) ? (
-                        <span className="text-xs text-slate-500">libre</span>
-                      ) : (
-                        <select
-                          value={mv.estFixe ? 'fixe' : 'ponctuelle'}
-                          onChange={(e) => majPrevisionnel(mv.id, { estFixe: e.target.value === 'fixe' })}
-                          className={petitSelect}
-                          title="Fixe (répétée chaque mois) ou ponctuelle"
-                        >
-                          <option value="ponctuelle">Ponctuelle</option>
-                          <option value="fixe">Fixe</option>
-                        </select>
-                      )}
-                    </td>
-                    <td>
-                      <select
-                        value={mv.delaiPaiementJours ?? 0}
-                        onChange={(e) => majPrevisionnel(mv.id, { delaiPaiementJours: Number(e.target.value) })}
-                        className={petitSelect}
-                        title="Délai de paiement (décale le décaissement)"
-                      >
-                        {[0, 30, 45, 60].map((d) => (<option key={d} value={d}>{d === 0 ? 'Comptant' : `${d} jours`}</option>))}
-                      </select>
-                    </td>
-                    <td className="!text-right">{boutonSupprimer(mv)}</td>
-                  </tr>
+        <section className="card p-5">
+          <button type="button" onClick={() => setChargesOuvertes((o) => !o)} className="flex w-full items-center justify-between text-left">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-700">Mes charges saisies ({chargesSaisies.length})</h2>
+            <ChevronRight className={`h-4 w-4 text-slate-500 transition-transform ${chargesOuvertes ? 'rotate-90 text-brand' : ''}`} />
+          </button>
+          {chargesOuvertes && (
+            <div className="mt-3 space-y-4">
+              {chargesSaisies.length === 0 && (
+                <p className="text-sm text-slate-700">Aucune charge saisie. Ajoutez vos charges avec le formulaire ci-dessus ou le « + » de chaque catégorie.</p>
+              )}
+              {(
+                [
+                  ['Charges fixes', chargesSaisies.filter((mv) => !libre(mv) && mv.estFixe)],
+                  ['Charges ponctuelles', chargesSaisies.filter((mv) => !libre(mv) && !mv.estFixe)],
+                  ['Saisies mois par mois', chargesSaisies.filter((mv) => libre(mv))],
+                ] as [string, MouvementPrevisionnel[]][]
+              )
+                .filter(([, liste]) => liste.length > 0)
+                .map(([titre, liste]) => (
+                  <div key={titre}>
+                    <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-slate-500">
+                      {titre} ({liste.length}) · {eur(liste.reduce((a, mv) => a + totalSaisie(mv), 0))} sur l’année
+                    </p>
+                    <ul className="space-y-2">{liste.map((mv) => ligneCharge(mv))}</ul>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Section>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
