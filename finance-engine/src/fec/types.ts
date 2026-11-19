@@ -6,6 +6,8 @@
 /** Une écriture comptable issue du FEC (une ligne). */
 export interface EcritureFec {
   journalCode: string;
+  /** Libellé du journal (sert à reconnaître un journal d'à-nouveaux au code non standard). */
+  journalLib?: string;
   ecritureNum: string;
   /** Date au format brut du fichier. */
   dateBrute: string;

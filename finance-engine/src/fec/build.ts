@@ -18,7 +18,7 @@ import type {
 } from '../types.ts';
 import type { EcritureFec } from './types.ts';
 import { parseFec, ligneRejetee } from './parse.ts';
-import { categoriePourCompte, estTresorerie, estCompteClient, estJournalOuverture } from './mapping.ts';
+import { categoriePourCompte, estTresorerie, estCompteClient, lignesOuverture } from './mapping.ts';
 
 export interface EntreesDepuisFec {
   annee: number;
@@ -34,13 +34,13 @@ export interface EntreesDepuisFec {
  * - Charges : cumul par numéro de compte de classe 6 (fixe si hors coûts directs 601/602/607).
  * - Clients : CA HT attribué en regroupant chaque écriture (ligne 411 débitrice = facture, ligne 70 = CA).
  */
-function construireDetail(ecritures: EcritureFec[]): DetailFinancier {
+function construireDetail(ecritures: EcritureFec[], ouverture: Set<EcritureFec>): DetailFinancier {
   const r = (n: number) => Math.round(n * 100) / 100;
   const chargesMap = new Map<string, PosteCharge>();
   const parEcriture = new Map<string, { clientId?: string; clientNom?: string; caHt: number }>();
 
   for (const e of ecritures) {
-    if (ligneRejetee(e) || estJournalOuverture(e.journalCode)) continue;
+    if (ligneRejetee(e) || ouverture.has(e)) continue;
     const cat = categoriePourCompte(e.compteNum);
 
     // Postes de charges (classe 6).
@@ -128,6 +128,7 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
   let soldeInitialTresorerie = 0;
   let creancesClients = 0;
   let annee = 0;
+  const ouverture = lignesOuverture(ecritures);
 
   for (const e of ecritures) {
     // Date illisible : ligne écartée (comptée par diagnostiquerFec), jamais rangée en janvier.
@@ -141,7 +142,7 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
     }
 
     // Ouverture d'exercice : alimente le solde initial de trésorerie, hors flux de l'année.
-    if (estJournalOuverture(e.journalCode)) {
+    if (ouverture.has(e)) {
       if (estTresorerie(e.compteNum)) {
         soldeInitialTresorerie += e.debit - e.credit;
       }
@@ -212,7 +213,7 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
     cash,
     creancesClients: r(creancesClients),
     soldeInitialTresorerie: r(soldeInitialTresorerie),
-    detail: construireDetail(ecritures),
+    detail: construireDetail(ecritures, ouverture),
   };
 }
 

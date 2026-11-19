@@ -132,6 +132,7 @@ export function parseFec(contenu: string): EcritureFec[] {
   };
 
   const iJournal = col('journalcode');
+  const iJournalLib = col('journallib');
   const iNum = col('ecriturenum');
   const iDate = col('ecrituredate');
   const iCompte = col('comptenum');
@@ -174,6 +175,7 @@ export function parseFec(contenu: string): EcritureFec[] {
 
     ecritures.push({
       journalCode: get(iJournal),
+      journalLib: get(iJournalLib),
       ecritureNum: get(iNum),
       dateBrute: get(iDate),
       moisIndex: date ? date.moisIndex : -1,

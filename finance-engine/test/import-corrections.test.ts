@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
+import { estJournalOuverture, lignesOuverture } from '../src/fec/mapping.ts';
 
 test('#8 — parseMontant : séparateurs mixtes, parenthèses, signe en fin, espaces insécables', () => {
   assert.equal(parseMontant('1.234,56'), 1234.56);
@@ -86,4 +87,46 @@ test('#9 — dates invalides : rejetées (jamais rangées en janvier) et compté
   assert.equal(msg!.niveau, 'attention');
   assert.match(msg!.texte, /^1 ligne rejetée/);
   assert.match(msg!.texte, /3\/15\/2025/);
+});
+
+test('#6 — journal d\'à-nouveaux : liste fermée de codes, comparaison exacte', () => {
+  for (const j of ['AN', 'an', 'ANO', 'RAN', 'NOUV', 'ANOUV', 'OUV', 'A-N', 'À-NOUV']) assert.equal(estJournalOuverture(j), true, j);
+  for (const j of ['ANC', 'ANA', 'ANNUL', 'BQ', 'VT', '']) assert.equal(estJournalOuverture(j), false, j);
+
+  const fec = [ENTETE_FEC,
+    LF('RAN', '0', '20250101', '512000', '10000,00', '0,00'), LF('RAN', '0', '20250101', '110000', '0,00', '10000,00'),
+    LF('NOUV', '0', '20250101', '512100', '5000,00', '0,00'), LF('NOUV', '0', '20250101', '110000', '0,00', '5000,00'),
+    // « ANC » (ex. journal de frais bancaires) : flux de l'année, pas un à-nouveau.
+    LF('ANC', '1', '20250115', '512000', '0,00', '300,00'), LF('ANC', '1', '20250115', '627000', '300,00', '0,00'),
+  ].join('\n');
+  const r = construireEntreesDepuisFec(parseFec(fec));
+  assert.equal(r.soldeInitialTresorerie, 15000);
+  assert.equal(r.cash[0].encaissements, 0);
+  assert.equal(r.cash[0].decaissements, 300);
+  assert.equal(r.pnl[0].autresAchatsChargesExternes, 300);
+});
+
+test('#6 — à-nouveaux au code non standard reconnus par le libellé du journal (1er jour, comptes de bilan)', () => {
+  const fec = [ENTETE_FEC,
+    LF('REP', '0', '20250101', '512000', '8000,00', '0,00', { jLib: 'Reprise à nouveaux' }),
+    LF('REP', '0', '20250101', '411000', '2000,00', '0,00', { jLib: 'Reprise à nouveaux' }),
+    LF('REP', '0', '20250101', '110000', '0,00', '10000,00', { jLib: 'Reprise à nouveaux' }),
+    LF('OD', '1', '20250101', '512000', '700,00', '0,00', { jLib: 'Journal d\'ouverture' }),
+    LF('OD', '1', '20250101', '101000', '0,00', '700,00', { jLib: 'Journal d\'ouverture' }),
+    // Même journal, le même jour, mais avec un compte de gestion : ce n'est pas une ouverture.
+    LF('OD', '2', '20250101', '512000', '0,00', '50,00', { jLib: 'Journal d\'ouverture' }),
+    LF('OD', '2', '20250101', '627000', '50,00', '0,00', { jLib: 'Journal d\'ouverture' }),
+    // Libellé « nouveau » mais pas le premier jour : flux de l'année.
+    LF('REP', '3', '20250210', '512000', '1200,00', '0,00', { jLib: 'Reprise à nouveaux' }),
+    LF('REP', '3', '20250210', '411000', '0,00', '1200,00', { jLib: 'Reprise à nouveaux' }),
+  ].join('\n');
+  const ecritures = parseFec(fec);
+  assert.equal(ecritures[0].journalLib, 'Reprise à nouveaux');
+  assert.equal(lignesOuverture(ecritures).size, 5);
+  const r = construireEntreesDepuisFec(ecritures);
+  assert.equal(r.soldeInitialTresorerie, 8700);
+  assert.equal(r.cash[0].decaissements, 50);
+  assert.equal(r.cash[0].encaissements, 0);
+  assert.equal(r.cash[1].encaissements, 1200);
+  assert.equal(r.creancesClients, 800); // 2 000 d'ouverture − 1 200 encaissés
 });

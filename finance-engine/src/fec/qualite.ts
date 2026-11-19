@@ -4,7 +4,7 @@
  */
 import type { EcritureFec } from './types.ts';
 import { MOIS } from '../types.ts';
-import { estJournalOuverture } from './mapping.ts';
+import { lignesOuverture } from './mapping.ts';
 import { ligneRejetee } from './parse.ts';
 
 export interface MessageQualiteFec {
@@ -51,8 +51,9 @@ export function diagnostiquerFec(
     });
   }
 
+  const ouverture = lignesOuverture(ecritures);
   for (const e of ecritures) {
-    if (ligneRejetee(e) || estJournalOuverture(e.journalCode)) continue;
+    if (ligneRejetee(e) || ouverture.has(e)) continue;
     if (e.annee) compteAnnees[e.annee] = (compteAnnees[e.annee] || 0) + 1;
     const m = e.moisIndex;
     if (m < 0 || m > 11) continue;

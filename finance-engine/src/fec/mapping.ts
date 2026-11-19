@@ -2,6 +2,8 @@
  * Mapping des comptes du Plan Comptable Général (PCG) vers les catégories NAVISCOP.
  * Déterministe : basé sur le préfixe du numéro de compte.
  */
+import type { EcritureFec } from './types.ts';
+import { lireDateFec, ligneRejetee } from './parse.ts';
 
 export type CategoriePnl =
   | 'caHt'
@@ -52,8 +54,71 @@ export function estCompteClient(compteNum: string): boolean {
   return chiffres(compteNum).startsWith('411');
 }
 
+/** Classe PCG du compte (1 à 9), 0 si le numéro ne commence par aucun chiffre. */
+export function classeDuCompte(compteNum: string): number {
+  const c = chiffres(compteNum);
+  return c ? Number(c[0]) : 0;
+}
+
+/** Majuscules, sans accents ni ponctuation (« A-Nouv. » → « ANOUV »). */
+function normaliserCode(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Codes de journal d'à-nouveaux (ouverture d'exercice), liste fermée.
+ * Comparaison exacte, insensible à la casse, aux accents et à la ponctuation (« A-N » = « AN »).
+ * « ANC », « ANA »… ne sont PAS des à-nouveaux.
+ */
+const CODES_JOURNAL_OUVERTURE = new Set([
+  'AN', 'ANO', 'AN0', 'RAN', 'RANO', 'RANOUV', 'NOUV', 'ANOUV', 'ANOUVEAU', 'ANOUVEAUX',
+  'OUV', 'OUVERT', 'OUVERTURE',
+]);
+
 /** Journaux d'à-nouveau (ouverture d'exercice) : à exclure des flux de l'année. */
 export function estJournalOuverture(journalCode: string): boolean {
-  const j = journalCode.trim().toUpperCase();
-  return j.startsWith('AN') || j === 'OUV' || j === 'ANOUV' || j === 'RAN';
+  return CODES_JOURNAL_OUVERTURE.has(normaliserCode(journalCode));
+}
+
+/**
+ * Lignes d'ouverture d'exercice (à-nouveaux) d'un FEC :
+ *  - toute ligne d'un journal dont le code est un code d'à-nouveaux connu ;
+ *  - toute écriture datée du premier jour de l'exercice (plus petite date du fichier), qui ne porte
+ *    que des comptes de bilan (classes 1 à 5), dans un journal dont le libellé contient « nouveau »
+ *    ou « ouverture » (code de journal non standard, ex. « REP » libellé « Reprise à nouveaux »).
+ */
+export function lignesOuverture(ecritures: EcritureFec[]): Set<EcritureFec> {
+  const res = new Set<EcritureFec>();
+  const cleDate = (e: EcritureFec) => {
+    const d = lireDateFec(e.dateBrute);
+    return d ? d.annee * 10000 + (d.moisIndex + 1) * 100 + d.jour : NaN;
+  };
+
+  let premierJour = Infinity;
+  for (const e of ecritures) {
+    if (ligneRejetee(e)) continue;
+    const k = cleDate(e);
+    if (k < premierJour) premierJour = k;
+  }
+
+  const groupes = new Map<string, EcritureFec[]>();
+  for (const e of ecritures) {
+    if (estJournalOuverture(e.journalCode)) {
+      res.add(e);
+      continue;
+    }
+    if (ligneRejetee(e) || cleDate(e) !== premierJour) continue;
+    const cle = `${e.journalCode}|${e.ecritureNum}|${e.dateBrute}`;
+    const g = groupes.get(cle);
+    if (g) g.push(e);
+    else groupes.set(cle, [e]);
+  }
+
+  for (const lignes of groupes.values()) {
+    const lib = normaliserCode(lignes.find((e) => e.journalLib)?.journalLib ?? '');
+    if (!lib.includes('NOUVEAU') && !lib.includes('OUVERTURE')) continue;
+    if (!lignes.every((e) => { const k = classeDuCompte(e.compteNum); return k >= 1 && k <= 5; })) continue;
+    for (const e of lignes) res.add(e);
+  }
+  return res;
 }
