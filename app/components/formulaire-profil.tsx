@@ -143,7 +143,11 @@ export function FormulaireProfil({
   const [impotEch, setImpotEch] = useState<number[]>(profilInitial?.impot.echeancierManuel ?? Array(12).fill(0));
 
   // TVA
-  const [tvaAssujetti, setTvaAssujetti] = useState(profilInitial?.tva.assujetti ?? true);
+  // Régime de TVA : sur les débits, sur les encaissements, ou exonéré (franchise en base).
+  const [tvaRegime, setTvaRegime] = useState<'debits' | 'encaissements' | 'exonere'>(
+    profilInitial?.tva.assujetti === false ? 'exonere' : (profilInitial?.tva.exigibilite ?? 'debits'),
+  );
+  const tvaAssujetti = tvaRegime !== 'exonere';
   const [tvaPeriode, setTvaPeriode] = useState<Periodicite>(profilInitial?.tva.periodicite ?? 'mensuel');
   const [tvaTaux, setTvaTaux] = useState(profilInitial?.tva.taux ?? 0.2);
 
@@ -179,7 +183,7 @@ export function FormulaireProfil({
         ...(regime === 'MICRO' ? { versementLiberatoire: vl, tauxVersementLiberatoire: tauxVl } : {}),
         ...(regime !== 'MICRO' ? { echeancierManuel: impotEch } : {}),
       },
-      tva: { assujetti: tvaAssujetti, periodicite: tvaPeriode, taux: tvaTaux },
+      tva: { assujetti: tvaAssujetti, periodicite: tvaPeriode, taux: tvaTaux, ...(tvaAssujetti ? { exigibilite: tvaRegime as 'debits' | 'encaissements' } : {}) },
     };
     onSubmit({ nom: nom.trim(), dirigeant: dirigeant.trim(), dateBilan, profil, creerSuivant });
   };
@@ -334,15 +338,18 @@ export function FormulaireProfil({
       <section className="rounded-2xl border border-navy/10 bg-white/60 p-5">
         <h3 className="mb-1 text-[13px] font-semibold uppercase tracking-[0.06em] text-slate-700">TVA</h3>
         <p className="mb-3 text-xs text-slate-600">
-          Si assujetti, la TVA à payer est projetée automatiquement (TVA collectée sur le CA moins TVA déductible sur les achats).
+          Si le dossier est soumis à la TVA, la TVA à payer est projetée automatiquement (TVA collectée sur les ventes moins TVA déductible sur les achats), au mois de la facture (débits) ou du paiement (encaissements).
         </p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Champ label="Assujettissement">
-            <select value={tvaAssujetti ? 'oui' : 'non'} onChange={(e) => setTvaAssujetti(e.target.value === 'oui')} className={cls}>
-              <option value="oui">Assujetti à la TVA</option>
-              <option value="non">Franchise en base (non assujetti)</option>
+        <div className="mb-4 max-w-md">
+          <Champ label="Régime de TVA" hint="Prestations de services : en général sur les encaissements ; ventes de biens : sur les débits.">
+            <select value={tvaRegime} onChange={(e) => setTvaRegime(e.target.value as 'debits' | 'encaissements' | 'exonere')} className={cls}>
+              <option value="debits">TVA sur les débits (à la facturation)</option>
+              <option value="encaissements">TVA sur les encaissements (au paiement)</option>
+              <option value="exonere">Exonéré ou franchise en base (pas de TVA)</option>
             </select>
           </Champ>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tvaAssujetti && (
             <>
               <Champ label="Périodicité de paiement">

@@ -65,6 +65,11 @@ export interface ProfilTva {
   periodicite: Periodicite;
   /** Taux de TVA (défaut 0,20). */
   taux: number;
+  /**
+   * Exigibilité : « débits » (TVA due à la facturation, cas des ventes de biens) ou
+   * « encaissements » (due au paiement du client, cas des prestations de services). Défaut : débits.
+   */
+  exigibilite?: 'debits' | 'encaissements';
 }
 
 /** Profil fiscal complet d'un dossier. */
