@@ -2,14 +2,18 @@
 
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2, AlertTriangle } from 'lucide-react';
-import { calculerTableauDeBord, fusionnerPrevisionnels } from '@naviscop/finance-engine';
+import { calculerTableauDeBord, preparerEntreesDossier, moisEnCoursExercice } from '@naviscop/finance-engine';
 import { useDossier, type DossierEntry } from '@/lib/dossier-context';
 import { eur } from '@/lib/format';
 import { PageHeader, Section } from '@/components/ui';
 import { regrouperParClient } from '@/lib/clients';
 
 function resume(d: DossierEntry) {
-  const tdb = calculerTableauDeBord(fusionnerPrevisionnels(d.entreesBase, d.previsionnels, d.moisClotureIndex ?? -1, d.exercice), d.moisClotureIndex ?? -1);
+  // Mêmes entrées et même mois de référence que le tableau de bord du dossier (« à aujourd'hui ») :
+  // coût du dirigeant à l'IS et cotisations de l'exploitant compris.
+  const clot = d.moisClotureIndex ?? -1;
+  const { entrees } = preparerEntreesDossier(d.entreesBase, d.previsionnels, clot, d.exercice);
+  const tdb = calculerTableauDeBord(entrees, clot, moisEnCoursExercice(d.exercice));
   const rouges = tdb.alertes.filter((a) => a.niveau === 'rouge').length;
   const oranges = tdb.alertes.filter((a) => a.niveau === 'orange').length;
   return {

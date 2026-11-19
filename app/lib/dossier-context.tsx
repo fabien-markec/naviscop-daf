@@ -3,11 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
   calculerTableauDeBord,
-  fusionnerPrevisionnels,
-  appliquerCoutDirigeantIS,
-  appliquerChargesSocialesExploitant,
-  saisiesChargesSocialesManuelles,
-  projeterFiscalite,
+  preparerEntreesDossier,
   moisEnCoursExercice,
   appliquerBalanceCumulee,
   dernierMoisActif,
@@ -252,19 +248,11 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     const clot = actif?.moisClotureIndex ?? -1;
     const moisCourant = moisEnCoursExercice(actif?.exercice);
     const moisRef = vuePeriode === 'annee' ? 11 : vuePeriode === 'perso' ? (moisPerso ?? moisCourant) : moisCourant;
-    const fusion = actif
-      ? appliquerCoutDirigeantIS(fusionnerPrevisionnels(actif.entreesBase, actif.previsionnels, clot, actif.exercice), clot)
-      : base;
-    // URSSAF saisie à la main ET échéancier du paramétrage rempli = double compte à signaler.
-    const profil = actif?.entreesBase.profilFiscal;
-    const urssafProjetee = profil ? projeterFiscalite(fusion, profil).annuel.urssaf : 0;
-    // À l'IR, les cotisations sont toujours calculées (sur le bénéfice cumulé) : une URSSAF saisie
-    // à la main fait donc doublon, même sans échéancier.
-    const urssafAuto = profil?.regimeFiscal === 'REEL_IR' || urssafProjetee > 0;
-    const saisiesUrssafEnDoublon =
-      actif && urssafAuto ? saisiesChargesSocialesManuelles(actif.previsionnels) : [];
-    // À l'IR / en micro, les cotisations entrent dans le résultat, sauf si elles y sont déjà à la main.
-    const entrees = actif && saisiesUrssafEnDoublon.length === 0 ? appliquerChargesSocialesExploitant(fusion, clot) : fusion;
+    // Même préparation que le portefeuille clients : réalisé + saisies, coût du dirigeant à l'IS,
+    // cotisations de l'exploitant (sauf URSSAF déjà saisie à la main, signalée en doublon).
+    const { entrees, saisiesUrssafEnDoublon } = actif
+      ? preparerEntreesDossier(actif.entreesBase, actif.previsionnels, clot, actif.exercice)
+      : { entrees: base, saisiesUrssafEnDoublon: [] };
 
     return {
       role: ws.role,
