@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
 import { calculerTresorerie } from '../src/cashflow.ts';
+import { parseBalance, totauxBalance } from '../src/balance.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
 import { estJournalOuverture, lignesOuverture, categoriePourCompte } from '../src/fec/mapping.ts';
 
@@ -255,4 +256,20 @@ test('#12 — exercice de plus de 12 mois signalé ; exercice civil ou année en
   const de = diagnostiquerFec(enCours, { annee: 2026, moisIndex: 10 });
   assert.ok(!de.messages.some((m) => m.texte.includes('Exercice')));
   assert.ok(de.messages.some((m) => m.texte === 'Données à jour : dernière écriture le 05/10/2026.'));
+});
+
+test('#3 — balance : les lignes de sous-total ne sont pas additionnées', () => {
+  const b = ['Compte;Intitulé;Débit;Crédit',
+    '606100;Fournitures;1000;0', '606400;Petit matériel;500;0', 'Total 606;;1500;0', '60;Total achats;1500;0',
+    'Total classe 6;;1500;0', '706000;Prestations;0;10000', 'Total classe 7;;0;10000',
+    '6;Charges;1500;0', '7;Produits;0;10000',
+    '606;Fournitures et petit matériel;1500;0', // sous-total sans le mot « total » : préfixe de 606100
+    '411000;Clients;300;0', '411100;Clients douteux;50;0', '41;Sous-total clients;350;0', 'TOTAL GENERAL;;11850;11850',
+    '625100;Carburant TotalEnergies;80;0',
+  ].join('\n');
+  const t = totauxBalance(parseBalance(b));
+  assert.equal(t.pnl.autresAchatsChargesExternes, 1580); // 1 500 + 80 (TotalEnergies n'est pas un total)
+  assert.equal(t.pnl.caHt, 10000);
+  assert.equal(t.creancesClients, 350);
+  assert.deepEqual(t.charges.map((c) => c.compte), ['606100', '606400', '625100']);
 });

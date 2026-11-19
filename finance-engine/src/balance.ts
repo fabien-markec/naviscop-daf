@@ -112,7 +112,25 @@ export interface TotauxBalance {
   charges: PosteCharge[];
 }
 
-export function totauxBalance(lignes: LigneBalance[]): TotauxBalance {
+/**
+ * Lignes de détail d'une balance, sans ses sous-totaux (qui seraient sinon additionnés aux comptes
+ * qu'ils totalisent) :
+ *  - compte ou libellé contenant le mot « total » / « totaux » (« Total classe 7 », « Sous-total 60 »),
+ *    ou compte contenant « classe » ;
+ *  - compte préfixe strict d'un autre compte de la même balance (« 60 » ou « 606 » si « 606100 » existe).
+ * Le mot est cherché entier : un libellé « TotalEnergies » n'est pas un total.
+ */
+export function lignesDeDetail(lignes: LigneBalance[]): LigneBalance[] {
+  const comptes = [...new Set(lignes.map((l) => l.compteNum.trim()))];
+  return lignes.filter((l) => {
+    const c = l.compteNum.trim();
+    if (/total|classe/i.test(c) || /\b(sous[-\s]?)?tota(l|ux)\b/i.test(l.compteLib)) return false;
+    return !comptes.some((autre) => autre.length > c.length && autre.startsWith(c));
+  });
+}
+
+export function totauxBalance(toutesLignes: LigneBalance[]): TotauxBalance {
+  const lignes = lignesDeDetail(toutesLignes);
   const pnl: LignePnlMensuelle = {
     caHt: 0, achatsMarchandisesMp: 0, autresAchatsChargesExternes: 0, salairesEtCharges: 0,
     impotsEtTaxes: 0, chargesFinancieres: 0, chargesExceptionnelles: 0, amortissements: 0,
