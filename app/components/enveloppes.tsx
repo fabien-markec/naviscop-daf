@@ -66,6 +66,49 @@ export function CashDisponibleCard({ data }: { data: CashDisponible }) {
           <>Sur {eur(data.soldeBancaire)} prévus en banque fin {mois}, {eur(data.totalEngage)} sont déjà dus d’ici la fin de l’exercice (TVA, URSSAF, impôts, rémunération, charges fixes). Il ne reste réellement que {eur(data.cashDisponible)} de libre.</>
         )}
       </p>
+
+      {/* Lecture DAF : matelas, ce qui reste mobilisable, autonomie, points d'attention */}
+      {data.analyse && (
+        <div className="mt-4 border-t border-navy/10 pt-4">
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-600">Analyse</p>
+          <div className="grid grid-cols-3 gap-2.5">
+            {data.analyse.moisSecurite > 0 && (
+              <Repere libelle={`Matelas de sécurité (${data.analyse.moisSecurite} mois)`} valeur={eur(data.analyse.matelas)} />
+            )}
+            {data.analyse.moisSecurite > 0 && (
+              <Repere
+                libelle="Mobilisable au-delà"
+                valeur={eur(data.analyse.mobilisable)}
+                couleur={data.analyse.mobilisable < 0 ? 'text-rose-600' : 'text-emerald-600'}
+              />
+            )}
+            <Repere libelle="Autonomie sans rentrée" valeur={`${data.analyse.autonomieMois.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} mois`} />
+          </div>
+          {data.analyse.points.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {data.analyse.points.map((pt, i) => (
+                <li key={i} className="flex gap-2.5 text-xs leading-snug text-slate-700">
+                  <span
+                    className={`mt-[5px] h-2 w-2 flex-none rounded-full ${
+                      pt.ton === 'ok' ? 'bg-emerald-500' : pt.ton === 'attention' ? 'bg-amber-500' : 'bg-brand/60'
+                    }`}
+                  />
+                  <span>{pt.texte}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Repere({ libelle, valeur, couleur = 'text-navy' }: { libelle: string; valeur: string; couleur?: string }) {
+  return (
+    <div className="rounded-xl border border-navy/[0.06] bg-white/60 px-3 py-2">
+      <p className="text-[10.5px] leading-tight text-slate-600">{libelle}</p>
+      <p className={`tabular mt-0.5 text-sm font-semibold ${couleur}`}>{valeur}</p>
     </div>
   );
 }
