@@ -6,6 +6,7 @@ import { calculerTableauDeBord, fusionnerPrevisionnels } from '@naviscop/finance
 import { useDossier, type DossierEntry } from '@/lib/dossier-context';
 import { eur } from '@/lib/format';
 import { PageHeader, Section } from '@/components/ui';
+import { regrouperParClient } from '@/lib/clients';
 
 function resume(d: DossierEntry) {
   const tdb = calculerTableauDeBord(fusionnerPrevisionnels(d.entreesBase, d.previsionnels, d.moisClotureIndex ?? -1, d.exercice), d.moisClotureIndex ?? -1);
@@ -24,6 +25,8 @@ function resume(d: DossierEntry) {
 
 export default function ClientsPage() {
   const { role, dossiers, ouvrirDossier, supprimerDossier } = useDossier();
+  // Un client = plusieurs exercices : une carte par client (chiffres de son exercice le plus récent).
+  const clients = regrouperParClient(dossiers);
   const router = useRouter();
 
   if (role === 'client') {
@@ -45,7 +48,7 @@ export default function ClientsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <PageHeader title="Portefeuille clients" subtitle={`${dossiers.length} dossiers suivis. Vue d'ensemble et accès rapide.`} />
+        <PageHeader title="Portefeuille clients" subtitle={`${clients.length} clients suivis. Vue d'ensemble et accès rapide.`} />
         <button
           onClick={() => router.push('/nouveau')}
           className="flex items-center gap-2 rounded-full bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-soft"
@@ -55,18 +58,31 @@ export default function ClientsPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {dossiers.map((d) => {
+        {clients.map((client) => {
+          const d = client.exercices[client.exercices.length - 1];
           const r = resume(d);
           const critique = r.soldeBas < 0;
           return (
             <div
-              key={d.id}
+              key={client.nom}
               className="card group flex flex-col p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300"
             >
               <div className="mb-3 flex items-start justify-between">
                 <div>
-                  <h3 className="font-semibold text-navy">{d.nom}</h3>
-                  <p className="text-xs text-slate-700">{d.metier || 'Activité non précisée'}</p>
+                  <h3 className="font-semibold text-navy">{client.nom}</h3>
+                  <p className="text-xs text-slate-700">{client.metier || 'Activité non précisée'}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {client.exercices.map((e) => (
+                      <button
+                        key={e.id}
+                        onClick={() => ouvrir(e.id)}
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${e.id === d.id ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 hover:text-navy'}`}
+                        title={`Ouvrir l’exercice ${e.exercice || ''}`}
+                      >
+                        {e.exercice || 'sans année'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   {r.rouges > 0 && (
@@ -101,7 +117,7 @@ export default function ClientsPage() {
                 </button>
                 <button
                   onClick={() => {
-                    if (confirm(`Supprimer le dossier ${d.nom} ?`)) supprimerDossier(d.id);
+                    if (confirm(`Supprimer l’exercice ${d.exercice || ''} de ${client.nom} ?`)) supprimerDossier(d.id);
                   }}
                   className="text-slate-600 hover:text-rose-600"
                   aria-label="Supprimer"

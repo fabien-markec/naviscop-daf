@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useDossier } from '@/lib/dossier-context';
 import { LogoMB } from '@/components/logo-mb';
+import { nomClient, regrouperParClient } from '@/lib/clients';
 
 const NOUVEAU = { href: '/nouveau', label: 'Nouveau dossier', icon: FilePlus };
 const IMPORT = { href: '/import', label: 'Import FEC / balance', icon: Upload };
@@ -46,12 +47,17 @@ export function Sidebar() {
   const { role, setRole, nom, metier, dossiers, actifId, exercice, dateBilan, ouvrirDossier, creerExerciceSuivant, connecte, deconnexion } = useDossier();
   const [open, setOpen] = useState(false);
 
-  // Exercices du même client (même nom sans l'année finale), triés par année.
-  const nomBase = (n: string) => n.replace(/\s+\d{4}$/, '').trim();
-  const baseActif = nomBase(nom);
-  const exercices = dossiers
-    .filter((d) => actifId && d.exercice && nomBase(d.nom) === baseActif)
-    .sort((a, b) => a.exercice - b.exercice);
+  // Un client = plusieurs exercices (un dossier par année) : on choisit le client, puis l'année.
+  const clients = regrouperParClient(dossiers);
+  const clientActif = clients.find((c) => c.nom === nomClient(nom));
+  const exercices = actifId ? (clientActif?.exercices ?? []) : [];
+  const choisirClient = (nomChoisi: string) => {
+    const c = clients.find((x) => x.nom === nomChoisi);
+    if (!c) return;
+    // Même année que l'exercice ouvert si le client l'a, sinon son exercice le plus récent.
+    const cible = c.exercices.find((d) => d.exercice === exercice) ?? c.exercices[c.exercices.length - 1];
+    ouvrirDossier(cible.id);
+  };
   const peutCreerSuivant =
     role === 'daf' && !!actifId && !!dateBilan && !exercices.some((d) => d.exercice === (exercice || 0) + 1);
 
@@ -127,8 +133,8 @@ export function Sidebar() {
           </p>
           {role === 'daf' ? (
             <select
-              value={actifId}
-              onChange={(e) => ouvrirDossier(e.target.value)}
+              value={actifId ? nomClient(nom) : ''}
+              onChange={(e) => choisirClient(e.target.value)}
               className="-ml-0.5 mt-1 w-full cursor-pointer bg-transparent text-sm font-semibold text-slate-800 outline-none"
             >
               {!actifId && (
@@ -136,9 +142,9 @@ export function Sidebar() {
                   Choisir un dossier…
                 </option>
               )}
-              {dossiers.map((d) => (
-                <option key={d.id} value={d.id} className="bg-white">
-                  {d.nom}
+              {clients.map((c) => (
+                <option key={c.nom} value={c.nom} className="bg-white">
+                  {c.nom}
                 </option>
               ))}
             </select>
@@ -148,8 +154,8 @@ export function Sidebar() {
           {metier && <p className="truncate text-[11px] text-slate-700">{metier}</p>}
         </div>
 
-        {/* Bascule d'exercice (N / N+1) */}
-        {actifId && dateBilan && (
+        {/* Exercice : l'année du client, à choisir (un nouvel exercice ne crée pas de client). */}
+        {actifId && exercices.length > 0 && (
           <div className="mb-5 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5">
             <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-slate-700">Exercice</p>
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -161,7 +167,7 @@ export function Sidebar() {
                     d.id === actifId ? 'bg-brand text-white' : 'bg-white text-slate-600 hover:text-navy'
                   }`}
                 >
-                  {d.exercice}
+                  {d.exercice || 'sans année'}
                 </button>
               ))}
             </div>

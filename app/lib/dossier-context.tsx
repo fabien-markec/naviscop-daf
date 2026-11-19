@@ -392,8 +392,12 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       },
 
       renommerDossier: (nomDossier) => {
-        majActif((d) => ({ ...d, nom: nomDossier }));
-        if (supabaseConfigured) renommerDossierDb(ws.actifId, nomDossier).catch((e) => console.error('Renommage dossier échoué', e));
+        // Le nom est celui du client : on renomme tous ses exercices.
+        const actifCourant = ws.dossiers.find((d) => d.id === ws.actifId);
+        const base = actifCourant ? actifCourant.nom.replace(/\s+\d{4}$/, '').trim() : '';
+        const ids = ws.dossiers.filter((d) => d.id === ws.actifId || (base && d.nom.replace(/\s+\d{4}$/, '').trim() === base)).map((d) => d.id);
+        setWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (ids.includes(d.id) ? { ...d, nom: nomDossier } : d)) }));
+        if (supabaseConfigured) for (const id of ids) renommerDossierDb(id, nomDossier).catch((e) => console.error('Renommage dossier échoué', e));
       },
 
       creerDossierVierge: async (nomDossier, profil, dateBilan) => {
@@ -429,7 +433,8 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
           chargesFixes: actifCourant.entreesBase.chargesFixes,
           profilFiscal: actifCourant.entreesBase.profilFiscal,
         };
-        const nom = `${nomBase} ${anneeSuiv}`;
+        // Même client : l'exercice N+1 garde le nom du client (l'année se choisit dans « Exercice »).
+        const nom = nomBase;
         if (supabaseConfigured) {
           const id = await creerDossier(nom, nouvelles, actifCourant.metier, -1, dateSuiv, anneeSuiv);
           setWs((s) => ({ ...s, dossiers: [...s.dossiers, { id, nom, metier: actifCourant.metier, entreesBase: nouvelles, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: dateSuiv, exercice: anneeSuiv }], actifId: id }));
