@@ -79,17 +79,19 @@ function Impact({ label, base, sim }: { label: string; base: number; sim: number
 }
 
 export default function ScenariosPage() {
-  const { entrees: dossierActif } = useDossier();
+  const { entrees: dossierActif, moisClotureIndex } = useDossier();
+  // Par défaut, les hypothèses démarrent au premier mois non clôturé (le réalisé ne bouge pas).
+  const premierMois = Math.min(11, Math.max(0, moisClotureIndex + 1));
   const [prix, setPrix] = useState(0);
-  const [moisPrix, setMoisPrix] = useState(0);
+  const [moisPrix, setMoisPrix] = useState(premierMois);
   const [ca, setCa] = useState(0);
-  const [moisCa, setMoisCa] = useState(0);
+  const [moisCa, setMoisCa] = useState(premierMois);
   const [embauche, setEmbauche] = useState(0);
-  const [moisCharge, setMoisCharge] = useState(0);
+  const [moisCharge, setMoisCharge] = useState(premierMois);
   const [remu, setRemu] = useState(0);
-  const [moisRemu, setMoisRemu] = useState(0);
+  const [moisRemu, setMoisRemu] = useState(premierMois);
   const [invest, setInvest] = useState(0);
-  const [moisInvest, setMoisInvest] = useState(0);
+  const [moisInvest, setMoisInvest] = useState(premierMois);
   const [charges, setCharges] = useState<ChargeScenario[]>([]);
 
   const [chLibelle, setChLibelle] = useState('');
@@ -109,8 +111,9 @@ export default function ScenariosPage() {
       moisRemu,
       investissementComptant: invest > 0 ? { montant: invest, moisIndex: moisInvest } : undefined,
       chargesScenario: charges,
+      moisClotureIndex,
     }),
-    [prix, moisPrix, ca, moisCa, embauche, moisCharge, remu, moisRemu, invest, moisInvest, charges],
+    [prix, moisPrix, ca, moisCa, embauche, moisCharge, remu, moisRemu, invest, moisInvest, charges, moisClotureIndex],
   );
 
   const res = useMemo(() => appliquerScenario(dossierActif, h), [h, dossierActif]);

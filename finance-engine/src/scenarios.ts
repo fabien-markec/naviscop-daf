@@ -24,6 +24,8 @@ export interface HypothesesScenario {
   decalageEncaissementMensuel?: number;
   /** Mois de démarrage par défaut (0-11) si un mois par variable n'est pas précisé. */
   moisDebut?: number;
+  /** Dernier mois clôturé : le réalisé n'est jamais modifié par le scénario. */
+  moisClotureIndex?: number;
   /** Mois de démarrage propres à chaque variable (0-11). À défaut : moisDebut. */
   moisPrix?: number;
   moisCa?: number;
@@ -68,15 +70,21 @@ export function appliquerScenario(
   parMois: LigneScenarioMensuelle[];
 } {
   const duree = h.dureeMois ?? 12;
-  const debut = h.moisDebut ?? 0;
-  const dPrix = h.moisPrix ?? debut;
-  const dCa = h.moisCa ?? debut;
-  const dCharge = h.moisCharge ?? debut;
-  const dRemu = h.moisRemu ?? debut;
+  // Aucune variation sur un mois clôturé (le réalisé fait foi).
+  const ouvert = (h.moisClotureIndex ?? -1) + 1;
+  const apres = (m: number) => Math.max(m, ouvert);
+  const debut = apres(h.moisDebut ?? 0);
+  const dPrix = apres(h.moisPrix ?? debut);
+  const dCa = apres(h.moisCa ?? debut);
+  const dCharge = apres(h.moisCharge ?? debut);
+  const dRemu = apres(h.moisRemu ?? debut);
+  // Encaissements : seule la variation du CA (TTC si le dossier est assujetti) change, pas les
+  // emprunts ni les apports.
+  const coefTva = base.profilFiscal?.tva.assujetti === false ? 1 : 1 + (base.profilFiscal?.tva.taux ?? 0.2);
   const chargesScenario = h.chargesScenario ?? [];
   // Montant d'une charge du scénario applicable au mois i (ponctuelle = ce mois ; récurrente = à partir du mois).
   const chargeAuMois = (i: number) =>
-    chargesScenario.reduce((acc, c) => acc + ((c.toutAnnee ? i >= c.moisIndex : i === c.moisIndex) ? c.montant : 0), 0);
+    i < ouvert ? 0 : chargesScenario.reduce((acc, c) => acc + ((c.toutAnnee ? i >= c.moisIndex : i === c.moisIndex) ? c.montant : 0), 0);
 
   const pnl: LignePnlMensuelle[] = base.pnl.map((m, i) => {
     let caHt = m.caHt;
@@ -92,14 +100,12 @@ export function appliquerScenario(
   });
 
   const cash: LigneCashMensuelle[] = base.cash.map((m, i) => {
-    let encaissements = m.encaissements;
+    let encaissements = m.encaissements + (pnl[i].caHt - base.pnl[i].caHt) * coefTva;
     let decaissements = m.decaissements;
-    if (h.variationPrixPct && i >= dPrix) encaissements *= 1 + h.variationPrixPct;
-    if (h.variationCaPct && i >= dCa && i < dCa + duree) encaissements *= 1 + h.variationCaPct;
     if (h.decalageEncaissementMensuel && i >= debut) encaissements -= h.decalageEncaissementMensuel;
     decaissements += (i >= dCharge ? h.chargeMensuelleSupplementaire ?? 0 : 0) + (i >= dRemu ? h.remunerationSupplementaire ?? 0 : 0);
     decaissements += chargeAuMois(i) * 1.2;
-    if (h.investissementComptant && h.investissementComptant.moisIndex === i) {
+    if (h.investissementComptant && h.investissementComptant.moisIndex === i && i >= ouvert) {
       decaissements += h.investissementComptant.montant;
     }
     return { encaissements, decaissements };
