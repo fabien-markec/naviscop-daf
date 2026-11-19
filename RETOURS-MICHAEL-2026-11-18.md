@@ -24,6 +24,8 @@ Pour que le dossier de Zoé tombe juste une fois déployé, deux gestes sont à 
 - **Module Investissements** (19/11, nouvelle page du menu) : libellé, nature (durée proposée), montant HT/TTC, TVA récupérable ou non, date d'achat, date de mise en service, durée ; emprunt intégré (montant, taux, durée, 1re échéance). L'app calcule le plan d'amortissement linéaire (prorata du 1er mois, convention 30/360), les dotations dans le résultat, l'achat TTC + le déblocage + les mensualités en trésorerie, les intérêts en charges financières, la TVA récupérable déduite de la TVA projetée. Les investissements apparaissent en lignes calculées dans le détail « Dotations aux amortissements » et « Charges financières » de Rentabilité. **Migration `0014_investissements.sql` à appliquer avant déploiement** (avec la 0013). Pas encore fait : dégressif, valeur résiduelle, cession, assurance emprunteur, différé.
 - **Bloc « Objectifs atteints »** (19/11) sous les alertes du tableau de bord : pendant positif de chaque alerte (trésorerie au-dessus du matelas, échéances fiscales couvertes, marge, charges fixes, clientèle diversifiée, rémunération financée, CA et résultat de fin d'année), avec le chiffre et l'objectif ; liseré ambré « de justesse » quand c'est serré (ex. charges fixes de Zoé à 29,8 % pour un seuil de 30 %).
 - **Cash réellement disponible enrichi** (19/11) : partie « Analyse » avec matelas de sécurité, mobilisable au-delà, autonomie sans rentrée, et des points datés : encaissements prévus d'ici décembre (ou alerte s'il n'y en a aucun), créances à relancer, impôt non saisi, régularisation URSSAF de l'an prochain (acomptes de l'échéancier comparés aux cotisations calculées sur le bénéfice).
+- **Tableau de bord** (19/11) : tous les voyants affichés en haut, sans bloc « Voyants détaillés » à déplier ; graphique « Trésorerie et rentabilité » arrêté au mois choisi, mois sans aucune recette saisie en zone orange avec avertissement au survol (« il manque peut-être une saisie de données »).
+- **À trancher avec Michaël** : son document demande que l'échéancier URSSAF saisi à la main soit imputé dans « Salaires et charges » ; Fabien a choisi le 19/11 de calculer les cotisations sur le bénéfice cumulé (l'échéancier reste en trésorerie). Écart d'environ 3 300 € chez Zoé.
 - **Logo** : monogramme MB de Michaël à la place du carré « D ». **Mois de référence en surbrillance** (Rentabilité, trésorerie, graphiques).
 - **Cotisations à l'IR calculées sur le bénéfice cumulé** (remplace l'échéancier dans le résultat, voir point 5) : cotisations d'un mois = cotisations sur le bénéfice cumulé à fin du mois − celles déjà comptées. Bénéfice = CA − charges, salaire de l'exploitant réintégré (non déductible à l'IR). Taux : le taux TNS du paramétrage (45 % de la rémunération nette, soit 31 % du bénéfice), maintenant modifiable à l'IR même avec un échéancier. L'échéancier URSSAF ne sert plus qu'à la trésorerie. Un mois en perte fait baisser les cotisations de l'année (reprise). Sous-ligne « dont cotisations sociales » sous « Salaires et charges ». Chez Zoé : 14 344 € de cotisations sur l'année (au lieu des 17 662 € de l'échéancier), résultat 11 876 €. **Taux modifiable (19/11)** directement en « % du bénéfice » : pastille bleue sur la ligne « Cotisations sociales » du détail des salaires, ou champ « Taux de cotisations sur le bénéfice » dans Paramétrage (le taux sur la rémunération en est déduit pour la capacité de rémunération). À faire valider par Michaël : ≈ 38 % pour Zoé d'après son échéancier réel, contre 31 % par défaut.
 
@@ -99,6 +101,8 @@ Il faut aussi que la hausse des **charges sociales** soit calculée automatiquem
 - diviser par 12 ou par le nombre de mois restants ;
 - récupérer le document de Michaël pour caler la formule exacte.
 
+**Fait (19/11), d'après son document « Point naviscope ».** Capacité = (trésorerie prévue fin décembre + rémunération déjà saisie − seuil minimal) ÷ 12. Choix faits faute de précision dans le document, **à faire valider par Michaël** : trésorerie prise **après** URSSAF, impôt et TVA ; seuil minimal = mois de sécurité du paramétrage × décaissement mensuel moyen ; division par 12 ; charges sociales du supplément : celles du dirigeant à l'IS, **aucune à l'IR et en micro** (les cotisations y portent sur le bénéfice ou le CA, pas sur les prélèvements). Détail du calcul affiché au tableau de bord (au clic) et sur la page Capacité de rémunération ; l'alerte et l'objectif atteint suivent ce calcul.
+
 **À ajouter dans l'outil :** une catégorie **« Rémunération du dirigeant »** dans la saisie. Aujourd'hui « Salaire Zoé » est un salaire comme un autre, donc l'outil ne peut pas savoir ce qui revient à l'entrepreneur.
 
 ---
@@ -111,7 +115,7 @@ Colonne de novembre en vert pâle dans **Résultat détaillé** (Rentabilité) e
 
 ### 11. Mois de tréso d'avance : rappeler l'objectif [11:35 → 11:45]
 Sous « 5.1 », afficher « objectif : 2 mois (paramétrage) » et colorer selon l'atteinte. Code : `app/app/page.tsx:312-318`.
-**Fait (19/11).** « objectif : N mois (paramétrage) » sous la valeur ; vert si atteint, orange en dessous, rouge sous 1 mois.
+**Fait (19/11), corrigé selon le document de Michaël** : « objectif : 6 mois » ; rouge sous 2 mois, orange de 2 à 4, vert de 4 à 6, bleu au-delà de 6.
 
 ### 12. Seuil de rentabilité : finir la phrase [11:46 → 11:55]
 « CA à atteindre » devient « CA à atteindre pour être rentable ». Code : `app/app/page.tsx:249`.
@@ -141,7 +145,7 @@ Michaël a masqué cette grille. Il demande si on peut l'intégrer au tableau «
 
 ### 16. Saisies manuelles : séparer charges et produits [05:55 → 06:10]
 Deux listes (ou deux onglets) : **Charges** d'un côté, **Produits** de l'autre. Code : `app/app/rentabilite/page.tsx:426`.
-**Fait (19/11, demande de Fabien).** Deux tableaux dans Rentabilité : « Produits saisis » (libellé, montant, facturé, encaissé, statut signé/prévu) et « Charges saisies » (libellé, montant, mois, catégorie, fixe/ponctuelle, délai de paiement), tout modifiable dans la ligne. Mention « ajusté certains mois » quand une saisie a été modifiée mois par mois.
+**Fait (19/11), puis ajusté au document de Michaël** : deux colonnes côte à côte, « Mes produits saisis » et « Mes charges saisies », repliées par défaut (menu déroulant au clic) ; les charges classées en « Charges fixes », « Charges ponctuelles » et « Saisies mois par mois », avec le total annuel de chaque groupe. Version précédente : deux tableaux dans Rentabilité : « Produits saisis » (libellé, montant, facturé, encaissé, statut signé/prévu) et « Charges saisies » (libellé, montant, mois, catégorie, fixe/ponctuelle, délai de paiement), tout modifiable dans la ligne. Mention « ajusté certains mois » quand une saisie a été modifiée mois par mois.
 
 ---
 
