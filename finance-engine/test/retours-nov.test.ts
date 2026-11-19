@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { moisEnCoursExercice, calculerTresorerie } from '../src/cashflow.ts';
 import { calculerKpis } from '../src/kpi.ts';
 import { chargesFixesAnnuelles, calculerPnl } from '../src/pnl.ts';
-import { evaluerAlertes } from '../src/alerts.ts';
+import { evaluerAlertes, evaluerObjectifsAtteints } from '../src/alerts.ts';
 import { capaciteRemunerationAnnuelle, calculerCapaciteRemuneration } from '../src/remuneration.ts';
 import {
   fusionnerPrevisionnels,
@@ -307,4 +307,22 @@ test('taux de cotisations sur le bénéfice — modifiable, prioritaire, taux TN
   assert.ok(Math.abs(t / (1 + t) - 0.38) < 1e-3, 'taux TNS cohérent avec 38 % du bénéfice');
   const avec = appliquerChargesSocialesExploitant(base(5600, 0, p), -1);
   proche(avec.pnl[0].dontChargesSocialesAuto ?? 0, 5600 * 0.38, 'cotisations = 38 % du bénéfice');
+});
+
+test('objectifs atteints — pendant positif des alertes, avec chiffres et « de justesse »', () => {
+  // Zoé : charges fixes 1 671 €/mois sur 67 200 € de CA = 29,8 % (seuil 30 %) → atteint de justesse.
+  const e = fusionnerPrevisionnels(base(5600, 0), [charge('fixes', 'Charges fixes', 1671.31, 0, { estFixe: true, tauxTva: 0 })]);
+  const ok = evaluerObjectifsAtteints(e);
+  const cf = ok.find((o) => o.code === 'charges_fixes_maitrisees');
+  assert.ok(cf, 'charges fixes maîtrisées');
+  assert.equal(cf!.deJustesse, true);
+  assert.match(cf!.message, /29,8 %/);
+  assert.ok(!ok.some((o) => o.code === 'ca_atteint'), 'CA à 79 % : pas atteint');
+  assert.ok(!evaluerAlertes(e).some((a) => a.code === 'charges_fixes_lourdes'), 'pas d’alerte en même temps');
+  // CA au-dessus de l'objectif.
+  const fort = base(7200);
+  assert.ok(evaluerObjectifsAtteints(fort).some((o) => o.code === 'ca_atteint'));
+  // Objectif non renseigné : rien.
+  fort.parametrage.objectifCaAnnuel = 0;
+  assert.ok(!evaluerObjectifsAtteints(fort).some((o) => o.code === 'ca_atteint'));
 });

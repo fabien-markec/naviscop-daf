@@ -32,7 +32,7 @@ import { calculerPnl } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
 import { calculerKpis } from './kpi.ts';
 import { calculerCashDisponible } from './cash-disponible.ts';
-import { evaluerAlertes } from './alerts.ts';
+import { evaluerAlertes, evaluerObjectifsAtteints } from './alerts.ts';
 
 /**
  * Calcule tout le tableau de bord d'un dossier en une passe.
@@ -46,5 +46,6 @@ export function calculerTableauDeBord(entrees: EntreesMoteur, moisClotureIndex =
     kpis: calculerKpis(entrees, moisCourant ?? -1),
     cashDisponible: calculerCashDisponible(entrees, moisCourant),
     alertes: evaluerAlertes(entrees, moisClotureIndex),
+    objectifsAtteints: evaluerObjectifsAtteints(entrees, moisClotureIndex),
   };
 }

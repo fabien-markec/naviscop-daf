@@ -161,3 +161,102 @@ export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): A
 
   return alertes;
 }
+
+/** Objectif atteint : pendant positif d'une alerte, avec le chiffre et l'objectif. */
+export interface ObjectifAtteint {
+  code: string;
+  message: string;
+  /** Atteint de justesse (à surveiller). */
+  deJustesse?: boolean;
+}
+
+/** Pourcentage à une décimale (« 29,8 % »), pour les comparaisons serrées avec un seuil. */
+function pct1(n: number): string {
+  return `${(Math.round(n * 1000) / 10).toLocaleString('fr-FR')} %`;
+}
+
+/**
+ * Ce qui va bien : mêmes contrôles que `evaluerAlertes`, quand l'objectif est tenu. Un contrôle
+ * sans objectif renseigné (0) ne produit rien.
+ */
+export function evaluerObjectifsAtteints(entrees: EntreesMoteur, moisClotureIndex = -1): ObjectifAtteint[] {
+  const { parametrage: p } = entrees;
+  const pnl = calculerPnl(entrees.pnl);
+  const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
+  const ok: ObjectifAtteint[] = [];
+
+  // Trésorerie : jamais sous le matelas de sécurité.
+  const seuilSecurite = p.moisSecuriteTresorerie * treso.decaissementMensuelMoyen;
+  if (p.moisSecuriteTresorerie > 0 && treso.soldeFinLePlusBas >= seuilSecurite) {
+    ok.push({
+      code: 'tresorerie_solide',
+      message: `Votre trésorerie ne descend jamais sous votre matelas de sécurité de ${p.moisSecuriteTresorerie} mois de charges (point bas : ${eur(treso.soldeFinLePlusBas)} en ${MOIS[treso.moisCritiqueIndex].toLowerCase()}).`,
+      deJustesse: treso.soldeFinLePlusBas < seuilSecurite * 1.1,
+    });
+  }
+
+  // Échéances fiscales couvertes toute l'année.
+  const tf = tresorerieApresFiscalite(entrees, moisClotureIndex);
+  if (tf && tf.moisNegatifApres < 0 && treso.soldeFinLePlusBas >= 0) {
+    ok.push({ code: 'echeances_couvertes', message: `Vos échéances URSSAF, impôt et TVA sont couvertes par la trésorerie toute l'année.` });
+  }
+
+  // Marge au-dessus de l'objectif.
+  if (p.objectifTauxMarque > 0 && pnl.annuel.caHt > 0 && pnl.annuel.tauxMarqueBrute >= p.objectifTauxMarque) {
+    ok.push({
+      code: 'marge_atteinte',
+      message: `Marge tenue : vous gardez ${pct(pnl.annuel.tauxMarqueBrute)} de chaque euro facturé, pour un objectif de ${pct(p.objectifTauxMarque)}.`,
+      deJustesse: pnl.annuel.tauxMarqueBrute < p.objectifTauxMarque + 0.02,
+    });
+  }
+
+  // Charges fixes sous le seuil.
+  const chargesFixes = chargesFixesAnnuelles(entrees).montant;
+  if (p.seuilChargesFixesPctCa > 0 && pnl.annuel.caHt > 0 && chargesFixes / pnl.annuel.caHt <= p.seuilChargesFixesPctCa) {
+    const poids = chargesFixes / pnl.annuel.caHt;
+    const juste = poids > p.seuilChargesFixesPctCa - 0.02;
+    ok.push({
+      code: 'charges_fixes_maitrisees',
+      message: `Charges fixes maîtrisées : ${pct1(poids)} du chiffre d'affaires, sous votre seuil de ${pct(p.seuilChargesFixesPctCa)}${juste ? ', mais tout près : une charge fixe de plus et l’alerte revient' : ''}.`,
+      deJustesse: juste,
+    });
+  }
+
+  // Clientèle diversifiée.
+  const clients = entrees.detail?.clients ?? [];
+  const caClients = clients.reduce((a, c) => a + c.caHt, 0);
+  if (clients.length > 1 && caClients > 0 && clients[0].caHt / caClients < 0.35) {
+    ok.push({
+      code: 'clientele_diversifiee',
+      message: `Clientèle diversifiée : votre premier client (${clients[0].nom}) pèse ${pct(clients[0].caHt / caClients)} du chiffre d'affaires.`,
+    });
+  }
+
+  // Rémunération du dirigeant finançable.
+  const coutCibleAnnuel = p.objectifRemunerationMensuelle * (1 + tauxChargesDirigeant(entrees)) * 12;
+  if (coutCibleAnnuel > 0 && capaciteRemunerationAnnuelle(entrees) >= coutCibleAnnuel) {
+    ok.push({
+      code: 'remuneration_financee',
+      message: `Votre activité finance votre rémunération de ${eur(p.objectifRemunerationMensuelle)} par mois, charges sociales comprises.`,
+      deJustesse: capaciteRemunerationAnnuelle(entrees) < coutCibleAnnuel * 1.1,
+    });
+  }
+
+  // Chiffre d'affaires de fin d'année.
+  if (p.objectifCaAnnuel > 0 && pnl.annuel.caHt >= p.objectifCaAnnuel) {
+    ok.push({
+      code: 'ca_atteint',
+      message: `Chiffre d'affaires prévu à fin d'année : ${eur(pnl.annuel.caHt)}, votre objectif de ${eur(p.objectifCaAnnuel)} est atteint (${pct(pnl.annuel.caHt / p.objectifCaAnnuel)}).`,
+    });
+  }
+
+  // Résultat de fin d'année.
+  if (p.objectifResultatNetAnnuel > 0 && pnl.annuel.resultatNet >= p.objectifResultatNetAnnuel) {
+    ok.push({
+      code: 'resultat_atteint',
+      message: `Résultat prévu à fin d'année : ${eur(pnl.annuel.resultatNet)}, au-dessus de votre objectif de ${eur(p.objectifResultatNetAnnuel)}.`,
+    });
+  }
+
+  return ok;
+}
