@@ -21,7 +21,7 @@ import {
   profilAvecTauxSurBenefice,
   type MouvementPrevisionnel,
 } from '../src/previsionnel.ts';
-import type { ProfilFiscal } from '../src/profil-fiscal.ts';
+import { projeterFiscalite, type ProfilFiscal } from '../src/profil-fiscal.ts';
 import type { EntreesMoteur, LignePnlMensuelle } from '../src/types.ts';
 
 const ECHEANCIER_URSSAF = [0, 3233, 0, 0, 3233, 167, 1699, 1866, 1866, 1866, 1866, 1866];
@@ -416,4 +416,27 @@ test('plan de trésorerie détaillé — les lignes par saisie redonnent exactem
   assert.equal(d.encaissements.groupes.find((g) => g.cle === 'realise-enc')!.valeurs[0], 500);
   assert.ok(d.fiscal && d.fiscal.lignes.some((l) => l.cle === 'urssaf'), 'URSSAF de l’échéancier');
   assert.equal(d.soldeApres![11], d.soldeFin[11] - ECHEANCIER_URSSAF.reduce((a, x) => a + x, 0));
+});
+
+test('TVA à venir — une ligne saisie sans TVA n’en génère pas ; taux du dossier sur le reste', () => {
+  const profil: ProfilFiscal = {
+    statutJuridique: 'SAS_SASU',
+    regimeFiscal: 'REEL_IS',
+    chargesSociales: { periodicite: 'mensuel', tauxTnsSurRemuneration: 0.45 },
+    impot: { periodicite: 'mensuel', echeancierManuel: Array(12).fill(0) },
+    tva: { assujetti: true, periodicite: 'mensuel', taux: 0.2 },
+  };
+  const facture = (id: string, montantHt: number, moisIndex: number, tauxTva: number): MouvementPrevisionnel => ({
+    id, type: 'facture_a_venir', libelle: id, montantHt, tauxTva, moisIndex,
+  });
+  const e = fusionnerPrevisionnels(base(1000, 0, profil), [
+    facture('sans-tva', 1000, 2, 0),
+    facture('avec-tva', 1000, 3, 20),
+    charge('assurance', 'Assurance', 500, 3, { tauxTva: 0 }),
+    charge('fournitures', 'Fournitures', 100, 3),
+  ]);
+  const tva = projeterFiscalite(e, profil).parMois.map((m) => m.tva);
+  assert.equal(tva[2], 200, 'mars : 20 % du CA de base seulement, la facture sans TVA n’ajoute rien');
+  assert.equal(tva[3], 380, 'avril : 200 (base) + 200 (facture) − 20 (fournitures) ; l’assurance sans TVA ne déduit rien');
+  assert.equal(tva[0], 200, 'mois sans saisie : taux du dossier sur le CA de base');
 });

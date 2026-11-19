@@ -186,9 +186,15 @@ export function projeterFiscalite(entrees: EntreesMoteur, profil: ProfilFiscal):
   let tva = Array(12).fill(0);
   if (profil.tva.assujetti) {
     const taux = profil.tva.taux || 0.2;
-    // TVA récupérable sur les investissements du mois : déduite (crédit au-delà non reporté).
-    const tvaInvest = entrees.pnl.map((m) => m.tvaDeductibleInvestissements ?? 0);
-    const tvaAccrual = ca.map((c, i) => Math.max(0, c * taux - achats[i] * taux - tvaInvest[i]));
+    // Saisies : TVA au taux de chaque ligne (une ligne sans TVA n'en génère pas). Taux du dossier
+    // sur le reste (réalisé importé ou saisi dans le plan). TVA récupérable sur les investissements
+    // du mois déduite (crédit au-delà non reporté).
+    const tvaAccrual = entrees.pnl.map((m, i) => {
+      const collectee = (ca[i] - (m.dontCaSaisi ?? 0)) * taux + (m.dontTvaCollecteeSaisie ?? 0);
+      const deductible =
+        (achats[i] - (m.dontAchatsSaisis ?? 0)) * taux + (m.dontTvaDeductibleSaisie ?? 0) + (m.tvaDeductibleInvestissements ?? 0);
+      return Math.max(0, collectee - deductible);
+    });
     tva = echelonner(tvaAccrual, profil.tva.periodicite);
   }
 

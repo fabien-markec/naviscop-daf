@@ -155,4 +155,8 @@ const zeroPnl = {
   dontRemunerationDirigeant: undefined,
   dontChargesSocialesAuto: undefined,
   tvaDeductibleInvestissements: undefined,
+  dontCaSaisi: undefined,
+  dontTvaCollecteeSaisie: undefined,
+  dontAchatsSaisis: undefined,
+  dontTvaDeductibleSaisie: undefined,
 };

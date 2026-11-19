@@ -48,6 +48,16 @@ export interface LignePnlMensuelle {
   dontRemunerationDirigeant?: number;
   /** Part de `salairesEtCharges` = charges sociales reprises automatiquement du paramétrage. Optionnel. */
   dontChargesSocialesAuto?: number;
+  /**
+   * TVA des saisies, au taux propre à chaque ligne (0 % compris). La TVA projetée n'applique le taux
+   * du dossier qu'au reste (réalisé importé ou saisi dans le plan). Optionnels.
+   */
+  dontCaSaisi?: number;
+  dontTvaCollecteeSaisie?: number;
+  /** Part des achats et charges externes venant des saisies (HT). */
+  dontAchatsSaisis?: number;
+  /** TVA déductible de toutes les charges saisies (hors salaires, impôts, cotisations, dotations). */
+  dontTvaDeductibleSaisie?: number;
 }
 
 /** Un mois de flux de trésorerie (en TTC). */

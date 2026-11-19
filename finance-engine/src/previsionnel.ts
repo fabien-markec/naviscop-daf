@@ -153,6 +153,8 @@ export function fusionnerPrevisionnels(
           const montant = montantSaisieMois(mv, m);
           if (montant === 0) continue;
           pnl[m].caHt += montant;
+          pnl[m].dontCaSaisi = (pnl[m].dontCaSaisi ?? 0) + montant;
+          if (assujetti) pnl[m].dontTvaCollecteeSaisie = (pnl[m].dontTvaCollecteeSaisie ?? 0) + (montant * mv.tauxTva) / 100;
           const j = m + delaiEncaissement;
           if (j >= 0 && j <= 11) cash[j].encaissements += assujetti ? montant * (1 + mv.tauxTva / 100) : montant;
         }
@@ -183,6 +185,12 @@ export function fusionnerPrevisionnels(
           const montant = montantSaisieMois(mv, m);
           if (montant === 0) continue;
           pnl[m][cat] += coutResultat(montant);
+          if (cat === 'achatsMarchandisesMp' || cat === 'autresAchatsChargesExternes') {
+            pnl[m].dontAchatsSaisis = (pnl[m].dontAchatsSaisis ?? 0) + coutResultat(montant);
+          }
+          if (assujetti && !sansTva && !sansTresorerie) {
+            pnl[m].dontTvaDeductibleSaisie = (pnl[m].dontTvaDeductibleSaisie ?? 0) + (montant * mv.tauxTva) / 100;
+          }
           if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + coutResultat(montant);
           if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
