@@ -166,3 +166,18 @@ test('IR et micro — la rémunération de l’exploitant sort de la trésorerie
   const is = fusionnerPrevisionnels(entrees(5000, 0, profilIs()), [remu]);
   assert.equal(is.pnl[0].salairesEtCharges, 2500, 'à l’IS, c’est un salaire');
 });
+
+test('TVA sur les encaissements — due au mois du paiement, pas de la facture', () => {
+  const facture: MouvementPrevisionnel = { id: 'f', type: 'facture_a_venir', libelle: 'Mission', montantHt: 10000, tauxTva: 20, moisIndex: 2, moisEncaissement: 4 };
+  const achat: MouvementPrevisionnel = { id: 'a', type: 'charge_prevue', libelle: 'Logiciel', montantHt: 1000, tauxTva: 20, moisIndex: 2, delaiPaiementJours: 30 };
+  const tvaParMois = (exigibilite: 'debits' | 'encaissements') => {
+    const profil: ProfilFiscal = { ...profilIs(), tva: { assujetti: true, periodicite: 'mensuel', taux: 0.2, exigibilite } };
+    return projeterFiscalite(fusionnerPrevisionnels(entrees(0, 0, profil), [facture, achat]), profil).parMois.map((m) => m.tva);
+  };
+  const debits = tvaParMois('debits');
+  assert.equal(debits[2], 1800, 'débits : 2 000 collectés − 200 déductibles en mars');
+  const enc = tvaParMois('encaissements');
+  assert.equal(enc[2], 0);
+  assert.equal(enc[3], 0, 'crédit de 200 en avril (achat payé), non reporté');
+  assert.equal(enc[4], 2000, 'TVA collectée en mai, au paiement du client');
+});

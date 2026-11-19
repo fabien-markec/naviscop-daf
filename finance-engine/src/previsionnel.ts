@@ -145,6 +145,14 @@ export function fusionnerPrevisionnels(
   // Dossier non assujetti à la TVA : il ne facture pas de TVA et ne la récupère pas sur ses achats
   // (la TVA payée fait partie du coût).
   const assujetti = base.profilFiscal?.tva.assujetti !== false;
+  // TVA sur les encaissements (prestations de services) : la TVA collectée est due au mois où le
+  // client paie, la TVA déductible au mois où l'on paie le fournisseur. Sur les débits : au mois
+  // de la facture.
+  const surEncaissements = assujetti && base.profilFiscal?.tva.exigibilite === 'encaissements';
+  const ajouterTva = (champ: 'dontTvaCollecteeSaisie' | 'dontTvaDeductibleSaisie', mois: number, montant: number) => {
+    if (mois <= moisClotureIndex || mois < 0 || mois > 11) return; // mois clôturé : dans le réalisé
+    pnl[mois][champ] = (pnl[mois][champ] ?? 0) + montant;
+  };
 
   for (const mv of mouvements) {
     // Investissement détaillé : piloté par ses dates, y compris acheté une année précédente.
@@ -170,8 +178,8 @@ export function fusionnerPrevisionnels(
           if (montant === 0) continue;
           pnl[m].caHt += montant;
           pnl[m].dontCaSaisi = (pnl[m].dontCaSaisi ?? 0) + montant;
-          if (assujetti) pnl[m].dontTvaCollecteeSaisie = (pnl[m].dontTvaCollecteeSaisie ?? 0) + (montant * mv.tauxTva) / 100;
           const j = m + delaiEncaissement;
+          if (assujetti) ajouterTva('dontTvaCollecteeSaisie', surEncaissements ? j : m, (montant * mv.tauxTva) / 100);
           // Un acompte qui tomberait dans un mois clôturé est déjà dans le réalisé.
           if (j > moisClotureIndex && j <= 11) cash[j].encaissements += assujetti ? montant * (1 + mv.tauxTva / 100) : montant;
         }
@@ -211,7 +219,7 @@ export function fusionnerPrevisionnels(
             pnl[m].dontAchatsSaisis = (pnl[m].dontAchatsSaisis ?? 0) + coutResultat(montant);
           }
           if (assujetti && !sansTva && !sansTresorerie) {
-            pnl[m].dontTvaDeductibleSaisie = (pnl[m].dontTvaDeductibleSaisie ?? 0) + (montant * mv.tauxTva) / 100;
+            ajouterTva('dontTvaDeductibleSaisie', surEncaissements ? m + dec : m, (montant * mv.tauxTva) / 100);
           }
           if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + coutResultat(montant);
           if (estRemuneration && !horsResultat) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
