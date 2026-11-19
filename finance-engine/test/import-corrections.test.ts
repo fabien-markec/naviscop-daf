@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
 import { calculerTresorerie } from '../src/cashflow.ts';
-import { parseBalance, totauxBalance } from '../src/balance.ts';
+import { parseBalance, totauxBalance, construireEntreesDepuisBalance, appliquerBalanceCumulee } from '../src/balance.ts';
+import type { EntreesMoteur } from '../src/types.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
 import { estJournalOuverture, lignesOuverture, categoriePourCompte } from '../src/fec/mapping.ts';
 
@@ -302,4 +303,44 @@ test('#4 — balance : en-têtes Mouvements / Mvt débit-crédit, Solde préfér
   // Sans solde : antérieur + période.
   const ant = ['Compte;Libellé;Débit antérieur;Crédit antérieur;Débit;Crédit', '512000;Banque;8000;0;50000;48000'].join('\n');
   assert.equal(parseBalance(ant)[0].soldeNet, 10000);
+});
+
+const BAL_TVA = ['Compte;Intitulé;Solde débiteur;Solde créditeur',
+  '512000;Banque;10000,00;', '411000;Clients;5000,00;',
+  '706000;Prestations;;120000,00', '641000;Salaires;60000,00;', '607000;Achats;40000,00;',
+  '613200;Loyer;6000,00;', '651000;Redevances;1000,00;', '635000;Impôts;2000,00;', '661000;Intérêts;500,00;',
+  '758000;Produits divers;;3000,00',
+].join('\n');
+const somme = (a: number[]) => Math.round(a.reduce((t, v) => t + v, 0) * 100) / 100;
+
+test('#2 — balance : TVA (×1,2) seulement sur le CA 70 et les achats / charges externes 60-62', () => {
+  const b = construireEntreesDepuisBalance(parseBalance(BAL_TVA));
+  // Encaissements : 120 000 × 1,2 + 3 000 (autres produits, sans TVA)
+  assert.equal(somme(b.cash.map((c) => c.encaissements)), 147000);
+  // Décaissements : (40 000 + 6 000) × 1,2 + 60 000 + 1 000 + 2 000 + 500
+  assert.equal(somme(b.cash.map((c) => c.decaissements)), 118700);
+  // Profil non assujetti : flux = HT partout.
+  const na = { tva: { assujetti: false, periodicite: 'mensuel', taux: 0.2 } } as unknown as NonNullable<EntreesMoteur['profilFiscal']>;
+  const bna = construireEntreesDepuisBalance(parseBalance(BAL_TVA), 11, na);
+  assert.equal(somme(bna.cash.map((c) => c.encaissements)), 123000);
+  assert.equal(somme(bna.cash.map((c) => c.decaissements)), 109500);
+});
+
+test('#2 — balance cumulée : TVA du mois limitée au CA 70 et aux charges 60-62, rien si non assujetti', () => {
+  const vide = () => ({ caHt: 0, achatsMarchandisesMp: 0, autresAchatsChargesExternes: 0, salairesEtCharges: 0,
+    impotsEtTaxes: 0, chargesFinancieres: 0, chargesExceptionnelles: 0, amortissements: 0 });
+  const actuel: EntreesMoteur = {
+    parametrage: { soldeInitialTresorerie: 0, objectifCaAnnuel: 0, objectifRemunerationMensuelle: 0,
+      moisSecuriteTresorerie: 2, objectifTauxMarque: 0, seuilChargesFixesPctCa: 0.3, objectifResultatNetAnnuel: 0 },
+    pnl: Array.from({ length: 12 }, vide),
+    cash: Array.from({ length: 12 }, () => ({ encaissements: 0, decaissements: 0 })),
+  };
+  // Mois d'arrêté = janvier : le mois reçoit tout le cumulé.
+  const maj = appliquerBalanceCumulee(actuel, BAL_TVA, 0);
+  assert.equal(maj.cash[0].encaissements, 147000);
+  assert.equal(maj.cash[0].decaissements, 118700);
+  const na = { ...actuel, profilFiscal: { tva: { assujetti: false, periodicite: 'mensuel', taux: 0.2 } } } as unknown as EntreesMoteur;
+  const majNa = appliquerBalanceCumulee(na, BAL_TVA, 0);
+  assert.equal(majNa.cash[0].encaissements, 123000);
+  assert.equal(majNa.cash[0].decaissements, 109500);
 });

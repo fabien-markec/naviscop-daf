@@ -165,6 +165,23 @@ export interface TotauxBalance {
   creancesClients: number;
   soldeTresorerie: number;
   charges: PosteCharge[];
+  /** Part du CA (pnl.caHt) venant des comptes 70, seule soumise à TVA (le reste : autres produits 71-79). */
+  caComptes70: number;
+  /** Part des autres achats et charges externes en comptes 60-62, soumise à TVA (hors 65). */
+  chargesExternesAvecTva: number;
+}
+
+type ProfilFiscalDossier = NonNullable<EntreesMoteur['profilFiscal']>;
+
+/**
+ * Taux de TVA pour approcher les flux TTC d'une balance : 0 si le profil dit non assujetti,
+ * le taux du profil s'il est renseigné, 20 % sinon.
+ */
+function tauxTvaFlux(profil?: ProfilFiscalDossier): number {
+  if (!profil?.tva) return 0.2;
+  if (profil.tva.assujetti === false) return 0;
+  const t = profil.tva.taux;
+  return typeof t === 'number' && t > 0 && t < 1 ? t : 0.2;
 }
 
 /**
@@ -192,6 +209,8 @@ export function totauxBalance(toutesLignes: LigneBalance[]): TotauxBalance {
   };
   let creancesClients = 0;
   let soldeTresorerie = 0;
+  let caComptes70 = 0;
+  let chargesExternesAvecTva = 0;
   const chargesMap = new Map<string, PosteCharge>();
 
   for (const e of lignes) {
@@ -199,6 +218,9 @@ export function totauxBalance(toutesLignes: LigneBalance[]): TotauxBalance {
     if (estTresorerie(e.compteNum)) soldeTresorerie += e.soldeNet;
 
     const cat = categoriePourCompte(e.compteNum);
+    const p2 = e.compteNum.replace(/\D/g, '').slice(0, 2);
+    if (cat === 'caHt') caComptes70 += -e.soldeNet;
+    if (cat === 'autresAchatsChargesExternes' && (p2 === '60' || p2 === '61' || p2 === '62')) chargesExternesAvecTva += e.soldeNet;
     switch (cat) {
       case 'caHt':
       case 'autresProduits':
@@ -230,7 +252,10 @@ export function totauxBalance(toutesLignes: LigneBalance[]): TotauxBalance {
 
   for (const c of CATEGORIES) pnl[c] = r2(pnl[c]);
   const charges = [...chargesMap.values()].map((p) => ({ ...p, montant: r2(p.montant) })).sort((a, b) => b.montant - a.montant);
-  return { pnl, creancesClients: r2(creancesClients), soldeTresorerie: r2(soldeTresorerie), charges };
+  return {
+    pnl, creancesClients: r2(creancesClients), soldeTresorerie: r2(soldeTresorerie), charges,
+    caComptes70: r2(caComptes70), chargesExternesAvecTva: r2(chargesExternesAvecTva),
+  };
 }
 
 /** Répartit un total sur les `nbMois` premiers mois (le dernier absorbe l'arrondi), reste à 0. */
@@ -248,8 +273,15 @@ function repartirSur(annuel: number, nbMois: number): number[] {
  * Construit les entrées depuis une balance.
  * @param moisArrete Mois d'arrêté (0-11) d'une balance cumulée : le cumulé est réparti sur
  *   les mois écoulés (0..moisArrete), les mois suivants restent à zéro. Défaut : toute l'année.
+ * @param profil Profil fiscal du dossier, s'il est connu : non assujetti → flux sans TVA.
+ *   La TVA (20 % à défaut) ne s'applique qu'au CA des comptes 70 et aux achats et charges
+ *   externes (60, 61, 62) ; salaires, impôts, charges financières, 65 et autres produits restent HT.
  */
-export function construireEntreesDepuisBalance(lignes: LigneBalance[], moisArrete = 11): EntreesDepuisBalance {
+export function construireEntreesDepuisBalance(
+  lignes: LigneBalance[],
+  moisArrete = 11,
+  profil?: ProfilFiscalDossier,
+): EntreesDepuisBalance {
   const t = totauxBalance(lignes);
   const nb = Math.max(1, Math.min(12, moisArrete + 1));
   const rep = (v: number) => repartirSur(v, nb);
@@ -261,10 +293,11 @@ export function construireEntreesDepuisBalance(lignes: LigneBalance[], moisArret
     impotsEtTaxes: impR[i], chargesFinancieres: finR[i], chargesExceptionnelles: excR[i], amortissements: amoR[i],
   }));
 
+  const tva = tauxTvaFlux(profil);
   const chargesTotales = t.pnl.achatsMarchandisesMp + t.pnl.autresAchatsChargesExternes + t.pnl.salairesEtCharges +
     t.pnl.impotsEtTaxes + t.pnl.chargesFinancieres + t.pnl.chargesExceptionnelles;
-  const encR = repartirSur(t.pnl.caHt * 1.2, nb);
-  const decR = repartirSur(chargesTotales * 1.2, nb);
+  const encR = repartirSur(t.pnl.caHt + t.caComptes70 * tva, nb);
+  const decR = repartirSur(chargesTotales + (t.pnl.achatsMarchandisesMp + t.chargesExternesAvecTva) * tva, nb);
   const cash: LigneCashMensuelle[] = Array.from({ length: 12 }, (_, i) => ({ encaissements: encR[i], decaissements: decR[i] }));
 
   return {
@@ -297,10 +330,19 @@ export function appliquerBalanceCumulee(
     pnl[m][c] = r2(t.pnl[c] - cumulPrecedent);
   }
 
+  // Flux TTC du mois : TVA sur la part « comptes 70 » du CA et « 60-62 » des charges externes,
+  // estimée par la proportion du cumulé ; achats (60) entièrement soumis ; le reste HT.
+  const tva = tauxTvaFlux(actuel.profilFiscal);
+  const part = (num: number, den: number) => (Math.abs(den) > 0.005 ? Math.min(1, Math.max(0, num / den)) : 1);
+  const partCa70 = part(t.caComptes70, t.pnl.caHt);
+  const partAaceTva = part(t.chargesExternesAvecTva, t.pnl.autresAchatsChargesExternes);
   const cash = actuel.cash.map((x) => ({ ...x }));
   const chargesMois = pnl[m].achatsMarchandisesMp + pnl[m].autresAchatsChargesExternes + pnl[m].salairesEtCharges +
     pnl[m].impotsEtTaxes + pnl[m].chargesFinancieres + pnl[m].chargesExceptionnelles;
-  cash[m] = { encaissements: r2(pnl[m].caHt * 1.2), decaissements: r2(chargesMois * 1.2) };
+  cash[m] = {
+    encaissements: r2(pnl[m].caHt + pnl[m].caHt * partCa70 * tva),
+    decaissements: r2(chargesMois + (pnl[m].achatsMarchandisesMp + pnl[m].autresAchatsChargesExternes * partAaceTva) * tva),
+  };
 
   return {
     ...actuel,
@@ -316,8 +358,9 @@ export function entreesMoteurDepuisBalance(
   contenu: string,
   parametrage: Partial<ParametrageFinancier> = {},
   moisArrete = 11,
+  profil?: ProfilFiscalDossier,
 ): { entrees: EntreesMoteur } {
-  const bal = construireEntreesDepuisBalance(parseBalance(contenu), moisArrete);
+  const bal = construireEntreesDepuisBalance(parseBalance(contenu), moisArrete, profil);
   const param: ParametrageFinancier = {
     soldeInitialTresorerie: bal.soldeInitialTresorerie,
     objectifCaAnnuel: 0,
