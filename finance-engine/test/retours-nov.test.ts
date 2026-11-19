@@ -18,6 +18,7 @@ import {
   appliquerCoutDirigeantIS,
   saisiesChargesSocialesManuelles,
   montantSaisieMois,
+  saisieIgnoreeParCloture,
   tauxCotisationsSurBenefice,
   profilAvecTauxSurBenefice,
   type MouvementPrevisionnel,
@@ -485,4 +486,20 @@ test('échéancier URSSAF — à l’IS, un échéancier saisi remplace le calcu
   assert.deepEqual(projeterFiscalite(e, profil).parMois.map((m) => m.urssaf), [0, 900, 0, 0, 900, 0, 0, 900, 0, 0, 900, 0]);
   const sansEch = { ...profil, chargesSociales: { ...profil.chargesSociales, echeancierManuel: undefined } };
   assert.equal(projeterFiscalite({ ...e, profilFiscal: sansEch }, sansEch).parMois[1].urssaf, 900, '2 000 × 45 % sans échéancier');
+});
+
+test('clôture — une saisie récurrente démarrée avant la clôture garde ses mois à venir', () => {
+  const loyer = charge('loyer', 'Loyer', 1000, 0, { estFixe: true });
+  const ponctuelle = charge('repa', 'Réparation', 500, 3);
+  const e = fusionnerPrevisionnels(base(0), [loyer, ponctuelle], 5); // juin clôturé
+  assert.deepEqual(e.pnl.map((m) => m.autresAchatsChargesExternes), [0, 0, 0, 0, 0, 0, 1000, 1000, 1000, 1000, 1000, 1000]);
+  assert.equal(e.cash[6].decaissements, 1200);
+  assert.deepEqual((e.chargesFixes ?? []).map((c) => c.id), ['loyer']);
+  assert.equal(saisieIgnoreeParCloture(loyer, 5), false);
+  assert.equal(saisieIgnoreeParCloture(ponctuelle, 5), true, 'ponctuelle d’avril : remplacée par le réalisé');
+  // Acompte encaissé avant la facture : s'il tombe dans un mois clôturé, il est déjà dans le réalisé.
+  const acompte: MouvementPrevisionnel = { id: 'f', type: 'facture_a_venir', libelle: 'Chantier', montantHt: 1000, tauxTva: 20, moisIndex: 7, moisEncaissement: 4 };
+  const e2 = fusionnerPrevisionnels(base(0), [acompte], 5);
+  assert.equal(e2.pnl[7].caHt, 1000);
+  assert.equal(e2.cash.reduce((a, c) => a + c.encaissements, 0), 0);
 });

@@ -103,6 +103,22 @@ export function montantSaisieMois(mv: MouvementPrevisionnel, mois: number): numb
   return mois === mv.moisIndex ? mv.montantHt : 0;
 }
 
+/**
+ * Une saisie est-elle entièrement remplacée par le réalisé ? Oui si aucun mois après la clôture ne
+ * porte de montant. Une charge fixe ou une ligne saisie mois par mois qui a démarré avant la
+ * clôture garde donc ses mois à venir (seuls les mois clôturés sont ignorés). Investissement
+ * détaillé : jamais, il est piloté par ses dates.
+ */
+export function saisieIgnoreeParCloture(mv: MouvementPrevisionnel, moisClotureIndex: number): boolean {
+  if (mv.type === 'investissement' && investissementValide(mv)) return false;
+  if (mv.moisIndex < 0 || mv.moisIndex > 11) return true;
+  if (mv.type === 'facture_a_venir' || mv.type === 'charge_prevue') {
+    for (let m = moisClotureIndex + 1; m < 12; m++) if (montantSaisieMois(mv, m) !== 0) return false;
+    return true;
+  }
+  return mv.moisIndex <= moisClotureIndex;
+}
+
 /** Convertit un délai de paiement (jours) en décalage de mois pour le décaissement. */
 function decalageMois(delaiJours = 0): number {
   return Math.round((delaiJours || 0) / 30); // 0j→0, 30j→1, 45j→2 (1,5 arrondi), 60j→2
@@ -138,9 +154,9 @@ export function fusionnerPrevisionnels(
       continue;
     }
     const i = mv.moisIndex;
-    if (i < 0 || i > 11) continue;
-    // Mois clôturé : la prévision est remplacée par le réalisé, on ignore le mouvement.
-    if (i <= moisClotureIndex) continue;
+    // Remplacée par le réalisé (aucun mois à venir) : on ignore le mouvement. Les mois clôturés
+    // d'une saisie récurrente sont ignorés plus bas, mois par mois.
+    if (saisieIgnoreeParCloture(mv, moisClotureIndex)) continue;
     const ttc = mv.montantHt * (1 + mv.tauxTva / 100);
 
     switch (mv.type) {
@@ -156,7 +172,8 @@ export function fusionnerPrevisionnels(
           pnl[m].dontCaSaisi = (pnl[m].dontCaSaisi ?? 0) + montant;
           if (assujetti) pnl[m].dontTvaCollecteeSaisie = (pnl[m].dontTvaCollecteeSaisie ?? 0) + (montant * mv.tauxTva) / 100;
           const j = m + delaiEncaissement;
-          if (j >= 0 && j <= 11) cash[j].encaissements += assujetti ? montant * (1 + mv.tauxTva / 100) : montant;
+          // Un acompte qui tomberait dans un mois clôturé est déjà dans le réalisé.
+          if (j > moisClotureIndex && j <= 11) cash[j].encaissements += assujetti ? montant * (1 + mv.tauxTva / 100) : montant;
         }
         break;
       }
@@ -175,7 +192,7 @@ export function fusionnerPrevisionnels(
         // saisit à part, en investissement ou en mouvement bancaire).
         const sansTresorerie = catSaisie === 'amortissements';
         const compteCommeFixe = !!mv.estFixe && !estRemuneration;
-        if (compteCommeFixe && !sansTresorerie && i > moisClotureIndex) {
+        if (compteCommeFixe && !sansTresorerie) {
           chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: assujetti ? mv.montantHt : mv.montantHt * coef, origine: 'saisie' });
         }
         // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre,
