@@ -258,9 +258,12 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     // URSSAF saisie à la main ET échéancier du paramétrage rempli = double compte à signaler.
     const profil = actif?.entreesBase.profilFiscal;
     const urssafProjetee = profil ? projeterFiscalite(fusion, profil).annuel.urssaf : 0;
+    // À l'IR, les cotisations sont toujours calculées (sur le bénéfice cumulé) : une URSSAF saisie
+    // à la main fait donc doublon, même sans échéancier.
+    const urssafAuto = profil?.regimeFiscal === 'REEL_IR' || urssafProjetee > 0;
     const saisiesUrssafEnDoublon =
-      actif && urssafProjetee > 0 ? saisiesChargesSocialesManuelles(actif.previsionnels) : [];
-    // À l'IR / en micro, l'URSSAF projetée entre dans le résultat, sauf si elle y est déjà à la main.
+      actif && urssafAuto ? saisiesChargesSocialesManuelles(actif.previsionnels) : [];
+    // À l'IR / en micro, les cotisations entrent dans le résultat, sauf si elles y sont déjà à la main.
     const entrees = actif && saisiesUrssafEnDoublon.length === 0 ? appliquerChargesSocialesExploitant(fusion, clot) : fusion;
 
     return {

@@ -159,7 +159,8 @@ export function FormulaireProfil({
       chargesSociales: {
         periodicite: csPeriode,
         ...(regime === 'MICRO' ? { natureMicro: nature, tauxMicroSocial: tauxMicro } : {}),
-        ...(regime === 'REEL_IS' || (regime === 'REEL_IR' && !csManuel) ? { tauxTnsSurRemuneration: tauxTns } : {}),
+        // À l'IR, le taux sert toujours au résultat (cotisations sur le bénéfice cumulé), même avec un échéancier.
+        ...(regime === 'REEL_IS' || regime === 'REEL_IR' ? { tauxTnsSurRemuneration: tauxTns } : {}),
         ...(regime === 'REEL_IR' && csManuel ? { echeancierManuel: csEch } : {}),
       },
       impot: {
@@ -250,7 +251,7 @@ export function FormulaireProfil({
             </Champ>
           )}
           {regime === 'REEL_IR' && (
-            <Champ label="Méthode">
+            <Champ label="Prélèvements URSSAF (trésorerie)">
               <select value={csManuel ? 'manuel' : 'taux'} onChange={(e) => setCsManuel(e.target.value === 'manuel')} className={cls}>
                 <option value="taux">Taux sur la rémunération</option>
                 <option value="manuel">Échéancier saisi à la main</option>
@@ -258,9 +259,12 @@ export function FormulaireProfil({
             </Champ>
           )}
         </div>
-        {regime === 'REEL_IR' && !csManuel && (
-          <div className="mt-4 max-w-xs">
-            <Champ label="Taux de cotisations sur la rémunération" hint="TNS ≈ 45 %, assimilé salarié ≈ 80 %">
+        {regime === 'REEL_IR' && (
+          <div className="mt-4 max-w-md">
+            <Champ
+              label="Taux de cotisations TNS"
+              hint={`≈ 45 % de la rémunération nette, soit ${Math.round((tauxTns / (1 + tauxTns)) * 100)} % du bénéfice. Sert au compte de résultat : cotisations calculées sur le bénéfice cumulé.`}
+            >
               <Pourcent value={tauxTns} onChange={setTauxTns} />
             </Champ>
           </div>

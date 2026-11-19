@@ -84,9 +84,9 @@ export default function DashboardPage() {
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           L’URSSAF est comptée deux fois : {saisiesUrssafEnDoublon.length} charge(s) saisie(s) à la main (
           {saisiesUrssafEnDoublon.slice(0, 3).map((m) => m.libelle).join(', ')}
-          {saisiesUrssafEnDoublon.length > 3 ? '…' : ''}) en plus de l’échéancier URSSAF du paramétrage. Supprimez-les dans{' '}
-          <Link href="/rentabilite" className="font-medium underline">Rentabilité</Link> : l’échéancier sera alors repris
-          automatiquement dans le résultat.
+          {saisiesUrssafEnDoublon.length > 3 ? '…' : ''}) en plus des cotisations calculées automatiquement. Supprimez-les dans{' '}
+          <Link href="/rentabilite" className="font-medium underline">Rentabilité</Link> : les cotisations ne seront plus
+          comptées qu’une fois dans le résultat.
         </div>
       )}
 

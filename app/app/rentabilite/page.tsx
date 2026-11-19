@@ -8,6 +8,7 @@ import {
   resultatMensuel,
   categoriePnl,
   CATEGORIES_SANS_TVA,
+  tauxCotisationsSurBenefice,
   type LignePnlMensuelle,
   type TypePrevisionnel,
   type CategorieCharge,
@@ -41,8 +42,11 @@ function categorieDeCompte(compte: string): keyof LignePnlMensuelle | null {
   return null;
 }
 
-/** `cumul` : ligne cumulée depuis janvier (la valeur d'un mois est déjà le total à fin de ce mois). */
-type KindSIG = 'produit' | 'charge' | 'solde' | 'cumul';
+/**
+ * `cumul` : ligne cumulée depuis janvier (la valeur d'un mois est déjà le total à fin de ce mois).
+ * `dont` : sous-ligne d'information d'une charge (ex. cotisations comprises dans les salaires).
+ */
+type KindSIG = 'produit' | 'charge' | 'solde' | 'cumul' | 'dont';
 interface LigneSIG {
   key: string;
   label: string;
@@ -124,7 +128,7 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal } = useDossier();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
   const pnlMensuel = entrees.pnl;
@@ -181,6 +185,10 @@ export default function RentabilitePage() {
     { key: 'externes', label: 'Charges externes', kind: 'charge', cat: 'autresAchatsChargesExternes', val: (i) => pnlMensuel[i].autresAchatsChargesExternes },
     { key: 'impots', label: 'Impôts et taxes', kind: 'charge', cat: 'impotsEtTaxes', val: (i) => pnlMensuel[i].impotsEtTaxes },
     { key: 'salaires', label: 'Salaires et charges', kind: 'charge', cat: 'salairesEtCharges', val: (i) => pnlMensuel[i].salairesEtCharges },
+    // Cotisations sociales calculées automatiquement (à l'IR : sur le bénéfice cumulé), comprises ci-dessus.
+    ...(pnlMensuel.some((m) => (m.dontChargesSocialesAuto ?? 0) !== 0)
+      ? [{ key: 'cotisations', label: 'dont cotisations sociales', kind: 'dont' as const, val: (i: number) => pnlMensuel[i].dontChargesSocialesAuto ?? 0 }]
+      : []),
     { key: 'ebe', label: "Excédent brut d'exploitation (EBE)", kind: 'solde', fort: true, val: (i) => rm[i].ebe },
     { key: 'ebeCumul', label: 'EBE cumulé', kind: 'cumul', val: (i) => cumuls.ebe[i] },
     { key: 'fin', label: 'Charges financières', kind: 'charge', cat: 'chargesFinancieres', val: (i) => pnlMensuel[i].chargesFinancieres },
@@ -266,7 +274,14 @@ export default function RentabilitePage() {
     previsionnels.filter((mv) => mv.type === 'charge_prevue' && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat);
   // Charges sociales reprises automatiquement du paramétrage (échéancier ou taux URSSAF).
   const chargesSocialesAuto = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesSocialesAuto ?? 0), 0);
-  const ligneAuto = (cat: keyof LignePnlMensuelle) => cat === 'salairesEtCharges' && chargesSocialesAuto > 0;
+  const ligneAuto = (cat: keyof LignePnlMensuelle) => cat === 'salairesEtCharges' && chargesSocialesAuto !== 0;
+  // D'où viennent ces cotisations (affiché dans le détail de « Salaires et charges »).
+  const sourceCotisations =
+    profilFiscal?.regimeFiscal === 'REEL_IR'
+      ? `calculées sur le bénéfice cumulé (${pct(tauxCotisationsSurBenefice(profilFiscal), 0)} du bénéfice, salaire de l’exploitant réintégré)`
+      : profilFiscal?.regimeFiscal === 'MICRO'
+        ? 'taux micro sur le chiffre d’affaires'
+        : 'sur la rémunération visée du paramétrage';
   const changerCategorie = (c: CategorieCharge) => {
     setCategorie(c);
     // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt.
@@ -274,7 +289,7 @@ export default function RentabilitePage() {
   };
   const supprimerDoublonsUrssaf = () => {
     const liste = saisiesUrssafEnDoublon.map((m) => `• ${m.libelle} (${eur(m.montantHt)}, ${MOIS[m.moisIndex]})`).join('\n');
-    if (!window.confirm(`Supprimer ces ${saisiesUrssafEnDoublon.length} saisies URSSAF ?\n\n${liste}\n\nL’échéancier URSSAF du paramétrage sera repris automatiquement dans le résultat.`)) return;
+    if (!window.confirm(`Supprimer ces ${saisiesUrssafEnDoublon.length} saisies URSSAF ?\n\n${liste}\n\nLes cotisations seront alors calculées automatiquement dans le résultat.`)) return;
     for (const m of saisiesUrssafEnDoublon) supprimerPrevisionnel(m.id);
   };
 
@@ -296,8 +311,8 @@ export default function RentabilitePage() {
           <p className="min-w-0 flex-1">
             <strong>URSSAF comptée deux fois.</strong> {saisiesUrssafEnDoublon.length} charge(s) saisie(s) à la main (
             {saisiesUrssafEnDoublon.slice(0, 4).map((m) => m.libelle).join(', ')}
-            {saisiesUrssafEnDoublon.length > 4 ? '…' : ''}) font double emploi avec l’échéancier URSSAF du paramétrage, déjà prélevé
-            dans le plan de trésorerie. Une fois ces saisies supprimées, l’échéancier est repris automatiquement dans « Salaires et charges ».
+            {saisiesUrssafEnDoublon.length > 4 ? '…' : ''}) font double emploi avec les cotisations calculées automatiquement
+            (à l’IR, sur le bénéfice cumulé ; l’échéancier URSSAF du paramétrage est prélevé dans le plan de trésorerie). Une fois ces saisies supprimées, les cotisations n’apparaissent plus qu’une fois, dans « Salaires et charges ».
           </p>
           <button
             onClick={supprimerDoublonsUrssaf}
@@ -348,8 +363,8 @@ export default function RentabilitePage() {
                 const cliquable = l.kind === 'charge' && !!l.cat;
                 const ouvert = cliquable && catOuverte === l.cat;
                 // Ligne cumulée : petite ligne rattachée au sous-total juste au-dessus.
-                const estCumul = l.kind === 'cumul';
-                const suiviDUnCumul = lignes[idx + 1]?.kind === 'cumul';
+                const estCumul = l.kind === 'cumul' || l.kind === 'dont';
+                const suiviDUnCumul = lignes[idx + 1]?.kind === 'cumul' || lignes[idx + 1]?.kind === 'dont';
                 const derniere = idx === lignes.length - 1;
                 // Un seul trait, au-dessus des sous-totaux (marge, EBE, résultat) : lecture « relevé », pas grille.
                 const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : '';
@@ -358,7 +373,7 @@ export default function RentabilitePage() {
                   v < 0 ? 'text-rose-600' : estCumul ? 'text-slate-400' : l.fort ? 'text-navy' : l.kind === 'charge' ? 'text-slate-600' : 'text-slate-800';
                 // Montant sans « € » (rappelé en en-tête) ; un poste vide s'efface.
                 const montant = (v: number) =>
-                  v === 0 && (l.kind === 'charge' || l.kind === 'produit') ? (
+                  v === 0 && (l.kind === 'charge' || l.kind === 'produit' || l.kind === 'dont') ? (
                     <span className="text-slate-300">–</span>
                   ) : (
                     Math.round(v).toLocaleString('fr-FR').replace('-', '−')
@@ -377,7 +392,7 @@ export default function RentabilitePage() {
                       >
                         <span className="inline-flex items-center gap-1">
                           {cliquable && <ChevronRight className={`h-3 w-3 text-slate-400 transition-transform group-hover:text-brand ${ouvert ? 'rotate-90 text-brand' : ''}`} />}
-                          {estCumul ? 'cumulé' : l.label}
+                          {l.kind === 'cumul' ? 'cumulé' : l.label}
                         </span>
                       </td>
                       {Array.from({ length: 12 }, (_, i) => {
@@ -434,9 +449,9 @@ export default function RentabilitePage() {
                               {ligneAuto(l.cat as keyof LignePnlMensuelle) && (
                                 <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm">
                                   <span className="flex flex-wrap items-center gap-2 text-slate-800">
-                                    Charges sociales (URSSAF)
+                                    Cotisations sociales du dirigeant
                                     <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">automatique</span>
-                                    <span className="text-[10px] text-slate-500">depuis l’échéancier du paramétrage</span>
+                                    <span className="text-[10px] text-slate-500">{sourceCotisations}</span>
                                   </span>
                                   <span className="tabular-nums font-medium text-slate-800">{eur(chargesSocialesAuto)}</span>
                                 </div>
