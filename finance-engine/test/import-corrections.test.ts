@@ -4,8 +4,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMontant, parseFec } from '../src/fec/parse.ts';
+import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
+import { diagnostiquerFec } from '../src/fec/qualite.ts';
 
 test('#8 — parseMontant : séparateurs mixtes, parenthèses, signe en fin, espaces insécables', () => {
   assert.equal(parseMontant('1.234,56'), 1234.56);
@@ -46,4 +47,43 @@ test('#7 — FEC Montant sans Sens : le signe du montant donne le sens', () => {
   const e = parseFec([H, 'VT\t1\t20250110\t411000\tClients\tF1\t1200,00', 'VT\t1\t20250110\t706000\tPresta\tF1\t-1000,00'].join('\n'));
   assert.equal(e[0].debit, 1200);
   assert.equal(e[1].credit, 1000);
+});
+
+/** En-tête FEC complet (18 colonnes) et fabrique de ligne. */
+const ENTETE_FEC = 'JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum\tCompteLib\tCompAuxNum\tCompAuxLib\tPieceRef\tPieceDate\tEcritureLib\tDebit\tCredit\tEcritureLet\tDateLet\tValidDate\tMontantdevise\tIdevise';
+const LF = (j: string, n: string, d: string, c: string, deb: string, cre: string, o: { aux?: string; auxLib?: string; jLib?: string } = {}) =>
+  [j, o.jLib ?? j, n, d, c, c, o.aux ?? '', o.auxLib ?? '', 'P', d, 'lib', deb, cre, '', '', '', '', ''].join('\t');
+
+test('#9 — dates : formats acceptés (heure ignorée, JJ/MM/AA → 20AA)', () => {
+  assert.deepEqual(parseDate('20250315'), { annee: 2025, moisIndex: 2 });
+  assert.deepEqual(parseDate('20250315 00:00'), { annee: 2025, moisIndex: 2 });
+  assert.deepEqual(parseDate('15/03/2025'), { annee: 2025, moisIndex: 2 });
+  assert.deepEqual(parseDate('2025-03-15'), { annee: 2025, moisIndex: 2 });
+  assert.deepEqual(parseDate('2025-03-15T00:00:00'), { annee: 2025, moisIndex: 2 });
+  assert.deepEqual(parseDate('15/03/25'), { annee: 2025, moisIndex: 2 });
+});
+
+test('#9 — dates invalides : rejetées (jamais rangées en janvier) et comptées au diagnostic', () => {
+  for (const d of ['3/15/2025', '15-mars-2025', '2025-03', '00000000', '19891231', '20251301', '20250132', '']) {
+    assert.equal(parseDate(d).moisIndex, -1, `« ${d} » doit être rejetée`);
+  }
+  const fec = [ENTETE_FEC,
+    LF('VT', '1', '20250315', '706000', '0,00', '1000,00'),
+    LF('VT', '2', '3/15/2025', '706000', '0,00', '500,00'),
+    LF('VT', '3', '15/03/25', '706000', '0,00', '200,00'),
+    LF('VT', '4', '20250315 00:00', '706000', '0,00', '300,00'),
+  ].join('\n');
+  const ecritures = parseFec(fec);
+  assert.equal(ecritures.length, 4);
+  assert.equal(ecritures.filter((e) => e.dateInvalide).length, 1);
+  const r = construireEntreesDepuisFec(ecritures);
+  assert.equal(r.annee, 2025);
+  assert.equal(r.pnl[0].caHt, 0, 'rien en janvier');
+  assert.equal(r.pnl[2].caHt, 1500, 'mars = 1000 + 200 + 300, la ligne illisible est écartée');
+  const diag = diagnostiquerFec(ecritures);
+  const msg = diag.messages.find((m) => m.texte.includes('rejetée'));
+  assert.ok(msg, 'message de rejet attendu');
+  assert.equal(msg!.niveau, 'attention');
+  assert.match(msg!.texte, /^1 ligne rejetée/);
+  assert.match(msg!.texte, /3\/15\/2025/);
 });

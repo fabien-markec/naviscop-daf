@@ -9,9 +9,12 @@ export interface EcritureFec {
   ecritureNum: string;
   /** Date au format brut du fichier. */
   dateBrute: string;
-  /** Mois 0-11 (Janvier = 0). */
+  /** Mois 0-11 (Janvier = 0) ; -1 si la date est illisible. */
   moisIndex: number;
+  /** Année ; 0 si la date est illisible. */
   annee: number;
+  /** Date illisible ou invalide : la ligne est écartée des calculs et comptée au diagnostic. */
+  dateInvalide?: boolean;
   compteNum: string;
   compteLib: string;
   compAuxNum: string;

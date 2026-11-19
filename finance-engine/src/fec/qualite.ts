@@ -5,6 +5,7 @@
 import type { EcritureFec } from './types.ts';
 import { MOIS } from '../types.ts';
 import { estJournalOuverture } from './mapping.ts';
+import { ligneRejetee } from './parse.ts';
 
 export interface MessageQualiteFec {
   niveau: 'info' | 'attention';
@@ -38,8 +39,20 @@ export function diagnostiquerFec(
   const nbParMois = new Array(12).fill(0);
   const compteAnnees: Record<number, number> = {};
 
+  // Lignes à la date illisible : écartées des calculs, signalées ici.
+  const rejetees = ecritures.filter(ligneRejetee);
+  const messagesRejet: MessageQualiteFec[] = [];
+  if (rejetees.length > 0) {
+    const n = rejetees.length;
+    const exemple = rejetees.find((e) => e.dateBrute.trim() !== '')?.dateBrute.trim();
+    messagesRejet.push({
+      niveau: 'attention',
+      texte: `${n} ligne${n > 1 ? 's' : ''} rejetée${n > 1 ? 's' : ''} : date d'écriture illisible ou invalide${exemple ? ` (ex. « ${exemple} »)` : ' (date vide)'}. Ces lignes ne sont pas prises en compte ; formats attendus : AAAAMMJJ, JJ/MM/AAAA ou AAAA-MM-JJ.`,
+    });
+  }
+
   for (const e of ecritures) {
-    if (estJournalOuverture(e.journalCode)) continue;
+    if (ligneRejetee(e) || estJournalOuverture(e.journalCode)) continue;
     if (e.annee) compteAnnees[e.annee] = (compteAnnees[e.annee] || 0) + 1;
     const m = e.moisIndex;
     if (m < 0 || m > 11) continue;
@@ -59,13 +72,13 @@ export function diagnostiquerFec(
       anneeExercice,
       dernierMoisActif: null,
       moisSuspects: [],
-      messages: [{ niveau: 'attention', texte: 'Aucune écriture datée exploitable dans ce fichier.' }],
+      messages: [...messagesRejet, { niveau: 'attention', texte: 'Aucune écriture datée exploitable dans ce fichier.' }],
     };
   }
 
   const premier = actifs[0];
   const dernier = actifs[actifs.length - 1];
-  const messages: MessageQualiteFec[] = [];
+  const messages: MessageQualiteFec[] = [...messagesRejet];
   const moisSuspects: number[] = [];
 
   // Médiane du CA sur les mois actifs, hors dernier mois (souvent partiel).

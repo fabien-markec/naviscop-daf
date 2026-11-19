@@ -3,7 +3,7 @@
  *  - séparateur tabulation / pipe / point-virgule (détecté sur l'en-tête)
  *  - BOM UTF-8, lignes vides
  *  - montants avec virgule décimale et espaces (« 1 234,56 »)
- *  - dates AAAAMMJJ ou JJ/MM/AAAA
+ *  - dates AAAAMMJJ, AAAA-MM-JJ, JJ/MM/AAAA ou JJ/MM/AA (date illisible : ligne marquée rejetée)
  *  - variante Debit/Credit ou Montant + Sens (D/C)
  */
 import type { EcritureFec } from './types.ts';
@@ -67,22 +67,49 @@ export function parseMontant(valeur: string | undefined): number {
   return negatif ? -Math.abs(n) : n;
 }
 
+export interface DateFec {
+  annee: number;
+  /** Mois 0-11. */
+  moisIndex: number;
+  jour: number;
+}
+
+/**
+ * Lit une date d'écriture. Formats acceptés (heure éventuelle ignorée) :
+ * AAAAMMJJ, AAAA-MM-JJ, JJ/MM/AAAA et JJ/MM/AA (→ 20AA) ; séparateurs « / », « - » ou « . ».
+ * Renvoie null pour une date illisible ou invalide (mois hors 1-12, jour hors 1-31, année < 1990).
+ */
+export function lireDateFec(valeur: string | undefined): DateFec | null {
+  const v = (valeur ?? '').trim();
+  if (!v) return null;
+  const heure = '(?:[\\sT].*)?$';
+  let x: RegExpExecArray | null;
+  let annee: number;
+  let mois: number;
+  let jour: number;
+  if ((x = new RegExp(`^(\\d{4})(\\d{2})(\\d{2})${heure}`).exec(v))) {
+    [annee, mois, jour] = [Number(x[1]), Number(x[2]), Number(x[3])];
+  } else if ((x = new RegExp(`^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})${heure}`).exec(v))) {
+    [annee, mois, jour] = [Number(x[1]), Number(x[2]), Number(x[3])];
+  } else if ((x = new RegExp(`^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4}|\\d{2})${heure}`).exec(v))) {
+    [jour, mois] = [Number(x[1]), Number(x[2])];
+    annee = x[3].length === 2 ? 2000 + Number(x[3]) : Number(x[3]);
+  } else {
+    return null;
+  }
+  if (mois < 1 || mois > 12 || jour < 1 || jour > 31 || annee < 1990) return null;
+  return { annee, moisIndex: mois - 1, jour };
+}
+
+/** Année et mois (0-11) d'une date d'écriture ; date invalide : { annee: 0, moisIndex: -1 }. */
 export function parseDate(valeur: string): { annee: number; moisIndex: number } {
-  const v = valeur.trim();
-  if (/^\d{8}$/.test(v)) {
-    // AAAAMMJJ
-    return { annee: Number(v.slice(0, 4)), moisIndex: Number(v.slice(4, 6)) - 1 };
-  }
-  const parts = v.split(/[/\-.]/);
-  if (parts.length === 3) {
-    if (parts[0].length === 4) {
-      // AAAA-MM-JJ
-      return { annee: Number(parts[0]), moisIndex: Number(parts[1]) - 1 };
-    }
-    // JJ/MM/AAAA
-    return { annee: Number(parts[2]), moisIndex: Number(parts[1]) - 1 };
-  }
-  return { annee: 0, moisIndex: 0 };
+  const d = lireDateFec(valeur);
+  return d ? { annee: d.annee, moisIndex: d.moisIndex } : { annee: 0, moisIndex: -1 };
+}
+
+/** Ligne écartée des calculs : date d'écriture illisible ou invalide. */
+export function ligneRejetee(e: EcritureFec): boolean {
+  return e.dateInvalide === true || !(e.moisIndex >= 0 && e.moisIndex <= 11);
 }
 
 /** Parse le contenu texte d'un FEC en écritures structurées. */
@@ -142,14 +169,16 @@ export function parseFec(contenu: string): EcritureFec[] {
       else debit = Math.abs(montant);
     }
 
-    const { annee, moisIndex } = parseDate(get(iDate));
+    // Date illisible : la ligne est gardée (pour être comptée au diagnostic) mais marquée rejetée.
+    const date = lireDateFec(get(iDate));
 
     ecritures.push({
       journalCode: get(iJournal),
       ecritureNum: get(iNum),
       dateBrute: get(iDate),
-      moisIndex,
-      annee,
+      moisIndex: date ? date.moisIndex : -1,
+      annee: date ? date.annee : 0,
+      ...(date ? {} : { dateInvalide: true }),
       compteNum: get(iCompte),
       compteLib: get(iCompteLib),
       compAuxNum: get(iCompAux),

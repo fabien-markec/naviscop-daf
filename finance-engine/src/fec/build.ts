@@ -17,7 +17,7 @@ import type {
   EcritureDetail,
 } from '../types.ts';
 import type { EcritureFec } from './types.ts';
-import { parseFec } from './parse.ts';
+import { parseFec, ligneRejetee } from './parse.ts';
 import { categoriePourCompte, estTresorerie, estCompteClient, estJournalOuverture } from './mapping.ts';
 
 export interface EntreesDepuisFec {
@@ -40,7 +40,7 @@ function construireDetail(ecritures: EcritureFec[]): DetailFinancier {
   const parEcriture = new Map<string, { clientId?: string; clientNom?: string; caHt: number }>();
 
   for (const e of ecritures) {
-    if (estJournalOuverture(e.journalCode)) continue;
+    if (ligneRejetee(e) || estJournalOuverture(e.journalCode)) continue;
     const cat = categoriePourCompte(e.compteNum);
 
     // Postes de charges (classe 6).
@@ -130,8 +130,10 @@ export function construireEntreesDepuisFec(ecritures: EcritureFec[]): EntreesDep
   let annee = 0;
 
   for (const e of ecritures) {
+    // Date illisible : ligne écartée (comptée par diagnostiquerFec), jamais rangée en janvier.
+    if (ligneRejetee(e)) continue;
     if (e.annee) annee = e.annee;
-    const m = e.moisIndex >= 0 && e.moisIndex < 12 ? e.moisIndex : 0;
+    const m = e.moisIndex;
 
     // Créances : solde net des comptes clients (y compris ouverture).
     if (estCompteClient(e.compteNum)) {
