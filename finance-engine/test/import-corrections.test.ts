@@ -273,3 +273,33 @@ test('#3 — balance : les lignes de sous-total ne sont pas additionnées', () =
   assert.equal(t.creancesClients, 350);
   assert.deepEqual(t.charges.map((c) => c.compte), ['606100', '606400', '625100']);
 });
+
+test('#4 — balance CSV : guillemets respectés (séparateur virgule ou point-virgule dans un champ)', () => {
+  const virgule = ['Compte,Libellé,Débit,Crédit', '706000,Prestations,"0,00","120 000,00"', '641000,Salaires,"60 000,00","0,00"'].join('\n');
+  assert.deepEqual(parseBalance(virgule), [
+    { compteNum: '706000', compteLib: 'Prestations', soldeNet: -120000 },
+    { compteNum: '641000', compteLib: 'Salaires', soldeNet: 60000 },
+  ]);
+  const pv = ['"Compte";"Libellé";"Débit";"Crédit"', '"706000";"Prestations; services ""premium""";"0,00";"120000,00"'].join('\n');
+  assert.deepEqual(parseBalance(pv), [{ compteNum: '706000', compteLib: 'Prestations; services "premium"', soldeNet: -120000 }]);
+});
+
+test('#4 — balance : en-têtes Mouvements / Mvt débit-crédit, Solde préféré, antérieur + période', () => {
+  for (const [d, c] of [['Mouvements débit', 'Mouvements crédit'], ['Mvt débit', 'Mvt crédit'], ['Mvts Débit', 'Mvts Crédit']]) {
+    const b = [`Compte;Libellé;${d};${c}`, '706000;Prestations;0;120000'].join('\n');
+    assert.equal(parseBalance(b)[0].soldeNet, -120000, d);
+  }
+  // Solde présent : préféré aux mouvements de la période (qui ignorent l'antérieur).
+  const avecSolde = ['Compte;Libellé;Débit antérieur;Crédit antérieur;Débit;Crédit;Solde', '512000;Banque;8000;0;50000;48000;10000', '401000;Fournisseurs;0;0;3000;5000;-2000'].join('\n');
+  assert.deepEqual(parseBalance(avecSolde).map((l) => l.soldeNet), [10000, -2000]);
+  const soldeDebCred = ['Compte;Libellé;Débit;Crédit;Solde débit;Solde crédit', '512000;Banque;50000;48000;10000;'].join('\n');
+  assert.equal(parseBalance(soldeDebCred)[0].soldeNet, 10000);
+  // Solde avec sens (colonne ou suffixe)
+  const sens = ['Compte;Libellé;Solde;Sens', '706000;Prestations;120 000,00;C', '512000;Banque;10 000,00;D'].join('\n');
+  assert.deepEqual(parseBalance(sens).map((l) => l.soldeNet), [-120000, 10000]);
+  const suffixe = ['Compte;Libellé;Solde', '706000;Prestations;120 000,00 C', '512000;Banque;10 000,00 D'].join('\n');
+  assert.deepEqual(parseBalance(suffixe).map((l) => l.soldeNet), [-120000, 10000]);
+  // Sans solde : antérieur + période.
+  const ant = ['Compte;Libellé;Débit antérieur;Crédit antérieur;Débit;Crédit', '512000;Banque;8000;0;50000;48000'].join('\n');
+  assert.equal(parseBalance(ant)[0].soldeNet, 10000);
+});

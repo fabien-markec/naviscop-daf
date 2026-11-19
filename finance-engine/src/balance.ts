@@ -30,12 +30,40 @@ function normaliser(nom: string): string {
   return nom.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
 }
 
+/**
+ * Découpe une ligne CSV en respectant les guillemets : « "120 000,00" » ou « "Prestations; services" »
+ * restent un seul champ (le séparateur entre guillemets est du texte, « "" » est un guillemet).
+ */
+function decouperLigne(ligne: string, sep: string): string[] {
+  const champs: string[] = [];
+  let courant = '';
+  let entreGuillemets = false;
+  for (let i = 0; i < ligne.length; i++) {
+    const ch = ligne[i];
+    if (entreGuillemets) {
+      if (ch !== '"') courant += ch;
+      else if (ligne[i + 1] === '"') {
+        courant += '"';
+        i++;
+      } else entreGuillemets = false;
+    } else if (ch === '"' && courant.trim() === '') {
+      entreGuillemets = true;
+      courant = '';
+    } else if (ch === sep) {
+      champs.push(courant);
+      courant = '';
+    } else courant += ch;
+  }
+  champs.push(courant);
+  return champs;
+}
+
 function detecterSeparateur(entete: string): string {
   const candidats = ['\t', ';', ',', '|'];
   let best = '\t';
   let max = -1;
   for (const sep of candidats) {
-    const n = entete.split(sep).length;
+    const n = decouperLigne(entete, sep).length;
     if (n > max) {
       max = n;
       best = sep;
@@ -44,13 +72,31 @@ function detecterSeparateur(entete: string): string {
   return best;
 }
 
-/** Parse une balance en lignes {compte, libellé, solde net débiteur}. */
+/** Solde signé (positif = débiteur), avec un sens éventuel : colonne « Sens » ou suffixe « D » / « C ». */
+function parseSolde(valeur: string, sensColonne: string): number {
+  const v = valeur.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const suffixe = /^(.*\d)\s*(D|DB|DEB|DEBIT|DEBITEUR|C|CR|CRED|CREDIT|CREDITEUR)\.?$/i.exec(v);
+  const montant = parseMontant(suffixe ? suffixe[1] : valeur);
+  const sens = (suffixe ? suffixe[2] : sensColonne).trim().toUpperCase();
+  if (sens.startsWith('C')) return -Math.abs(montant);
+  if (sens.startsWith('D')) return Math.abs(montant);
+  return montant;
+}
+
+/**
+ * Parse une balance en lignes {compte, libellé, solde net débiteur}.
+ * Colonnes de montant, par ordre de préférence :
+ *  1. « Solde débiteur » / « Solde créditeur » ;
+ *  2. « Solde » signé (ou avec un sens D/C) ;
+ *  3. mouvements « Débit » / « Crédit » (« Mouvements débit », « Mvt débit »…), augmentés des
+ *     colonnes « Débit antérieur » / « Crédit antérieur » (report, à-nouveaux) si elles existent.
+ */
 export function parseBalance(contenu: string): LigneBalance[] {
-  const lignes = contenu.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  const lignes = contenu.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lignes.length < 2) return [];
 
   const sep = detecterSeparateur(lignes[0]);
-  const entete = lignes[0].split(sep).map(normaliser);
+  const entete = decouperLigne(lignes[0], sep).map(normaliser);
   const col = (...noms: string[]) => {
     for (const n of noms) {
       const i = entete.indexOf(n);
@@ -63,13 +109,22 @@ export function parseBalance(contenu: string): LigneBalance[] {
   const iLib = col('comptelib', 'libelle', 'intitule', 'libellecompte', 'nom');
   const iSoldeDeb = col('soldedebiteur', 'soldedebit', 'soldedb');
   const iSoldeCred = col('soldecrediteur', 'soldecredit', 'soldecr');
-  const iDebit = col('debit', 'totaldebit', 'mouvementdebit', 'debitcumule');
-  const iCredit = col('credit', 'totalcredit', 'mouvementcredit', 'creditcumule');
-  const iSolde = col('solde', 'soldenet');
+  const iSolde = col('solde', 'soldenet', 'soldefinal', 'soldefin', 'soldefindeperiode', 'soldecloture');
+  const iSens = col('sens', 'senssolde', 'sensdusolde', 'dc');
+  const iDebit = col(
+    'debit', 'mouvementsdebit', 'mouvementdebit', 'mvtdebit', 'mvtsdebit', 'debitmouvements', 'debitmouvement',
+    'debitperiode', 'debitdelaperiode', 'totaldebit', 'debitcumule', 'cumuldebit',
+  );
+  const iCredit = col(
+    'credit', 'mouvementscredit', 'mouvementcredit', 'mvtcredit', 'mvtscredit', 'creditmouvements', 'creditmouvement',
+    'creditperiode', 'creditdelaperiode', 'totalcredit', 'creditcumule', 'cumulcredit',
+  );
+  const iDebitAnt = col('debitanterieur', 'anterieurdebit', 'reportdebit', 'debitreport', 'debitanouveau', 'anouveaudebit');
+  const iCreditAnt = col('creditanterieur', 'anterieurcredit', 'reportcredit', 'creditreport', 'creditanouveau', 'anouveaucredit');
 
   const out: LigneBalance[] = [];
   for (let l = 1; l < lignes.length; l++) {
-    const champs = lignes[l].split(sep);
+    const champs = decouperLigne(lignes[l], sep);
     const get = (i: number) => (i >= 0 && i < champs.length ? champs[i].trim() : '');
     const compteNum = get(iCompte);
     if (!compteNum) continue;
@@ -77,12 +132,12 @@ export function parseBalance(contenu: string): LigneBalance[] {
     let soldeNet = 0;
     if (iSoldeDeb >= 0 || iSoldeCred >= 0) {
       soldeNet = parseMontant(get(iSoldeDeb)) - parseMontant(get(iSoldeCred));
-    } else if (iDebit >= 0 || iCredit >= 0) {
-      soldeNet = parseMontant(get(iDebit)) - parseMontant(get(iCredit));
     } else if (iSolde >= 0) {
-      soldeNet = parseMontant(get(iSolde)); // signé : positif = débiteur
+      soldeNet = parseSolde(get(iSolde), get(iSens)); // signé : positif = débiteur
+    } else if (iDebit >= 0 || iCredit >= 0 || iDebitAnt >= 0 || iCreditAnt >= 0) {
+      soldeNet = parseMontant(get(iDebitAnt)) + parseMontant(get(iDebit)) - parseMontant(get(iCreditAnt)) - parseMontant(get(iCredit));
     }
-    out.push({ compteNum, compteLib: get(iLib), soldeNet });
+    out.push({ compteNum, compteLib: get(iLib), soldeNet: Math.round(soldeNet * 100) / 100 || 0 });
   }
   return out;
 }
