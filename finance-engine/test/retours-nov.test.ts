@@ -282,3 +282,17 @@ test('dotation aux amortissements saisie — dans le résultat, jamais en tréso
   assert.ok(!(e.chargesFixes ?? []).some((c) => c.id === 'amort'), 'pas dans les charges fixes à payer (cash disponible)');
   assert.equal(calculerPnl(e.pnl).annuel.resultatNet, -3600);
 });
+
+test('alerte — CA prévu de fin d’année sous l’objectif (79 % chez Zoé)', () => {
+  const e = base(5600); // 67 200 € sur l'année, objectif 85 000 €
+  const a = evaluerAlertes(e).find((x) => x.code === 'ca_sous_objectif');
+  assert.ok(a, 'alerte présente');
+  assert.equal(a!.niveau, 'orange');
+  assert.match(a!.message, /79 %/);
+  assert.match(a!.message, /17\s800 €/);
+  const atteint = base(7200); // 86 400 € : objectif atteint
+  assert.ok(!evaluerAlertes(atteint).some((x) => x.code === 'ca_sous_objectif'));
+  const sansObjectif = base(5600);
+  sansObjectif.parametrage.objectifCaAnnuel = 0;
+  assert.ok(!evaluerAlertes(sansObjectif).some((x) => x.code === 'ca_sous_objectif'));
+});

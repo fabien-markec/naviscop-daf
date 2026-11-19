@@ -141,6 +141,15 @@ export function evaluerAlertes(entrees: EntreesMoteur, moisClotureIndex = -1): A
     });
   }
 
+  // Chiffre d'affaires prévu à fin d'année sous l'objectif (retour Michaël du 18/11, n° 13).
+  if (p.objectifCaAnnuel > 0 && pnl.annuel.caHt < p.objectifCaAnnuel) {
+    alertes.push({
+      code: 'ca_sous_objectif',
+      niveau: 'orange',
+      message: `Le chiffre d'affaires prévu à fin d'année (${eur(pnl.annuel.caHt)}) n'atteint que ${pct(pnl.annuel.caHt / p.objectifCaAnnuel)} de votre objectif de ${eur(p.objectifCaAnnuel)} : il manque ${eur(p.objectifCaAnnuel - pnl.annuel.caHt)}.`,
+    });
+  }
+
   // Résultat sous l'objectif.
   if (pnl.annuel.resultatNet < p.objectifResultatNetAnnuel) {
     alertes.push({
