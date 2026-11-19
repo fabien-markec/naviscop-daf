@@ -10,6 +10,8 @@ import {
   categoriePnl,
   CATEGORIES_SANS_TVA,
   tauxCotisationsSurBenefice,
+  devinerTva,
+  TAUX_TVA,
   profilAvecTauxSurBenefice,
   montantSaisieMois,
   planAmortissement,
@@ -147,6 +149,50 @@ function ChampLibelle({ valeur, onValider }: { valeur: string; onValider: (v: st
 }
 
 /** Catégorie de saisie créée par le « + » d'une ligne du compte de résultat. */
+const DELAIS_PROPOSES = [0, 30, 45, 60, 90];
+/** Délai de paiement : délais courants, ou nombre de jours saisi à la main (« Autre… »). */
+function ChampDelai({ valeur, onChange, className }: { valeur: number; onChange: (jours: number) => void; className: string }) {
+  const [libre, setLibre] = useState(!DELAIS_PROPOSES.includes(valeur));
+  if (libre)
+    return (
+      <span className="inline-flex items-center gap-1">
+        <input
+          key={valeur}
+          type="number"
+          min={0}
+          max={365}
+          autoFocus={DELAIS_PROPOSES.includes(valeur)}
+          defaultValue={valeur}
+          onBlur={(e) => onChange(Math.max(0, Math.min(365, Math.round(Number(e.target.value) || 0))))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          className={`${className} w-16 text-right`}
+          title="Délai de paiement en jours"
+        />
+        <span className="text-[11px] text-slate-500">jours</span>
+        <button type="button" onClick={() => setLibre(false)} className="text-[11px] text-slate-400 hover:text-brand" title="Revenir aux délais proposés">
+          ↺
+        </button>
+      </span>
+    );
+  return (
+    <select
+      value={valeur}
+      onChange={(e) => (e.target.value === 'autre' ? setLibre(true) : onChange(Number(e.target.value)))}
+      className={className}
+      title="Délai de paiement (décale le décaissement)"
+    >
+      {DELAIS_PROPOSES.map((d) => (
+        <option key={d} value={d}>
+          {d === 0 ? 'Comptant' : `${d} jours`}
+        </option>
+      ))}
+      <option value="autre">Autre…</option>
+    </select>
+  );
+}
+
 /** Taux (en %) modifiable en place : affiché comme du texte souligné, champ au clic. */
 function ChampTaux({ valeur, onValider }: { valeur: number; onValider: (fraction: number) => void }) {
   const pourcent = Math.round(valeur * 1000) / 10;
@@ -221,7 +267,7 @@ export default function RentabilitePage() {
   const [typeSaisie, setTypeSaisie] = useState<'produit' | 'charge'>('produit');
   const [libelle, setLibelle] = useState('');
   const [montant, setMontant] = useState(0);
-  const [tva, setTva] = useState(20);
+  const [tvaChoisie, setTvaChoisie] = useState<number | null>(null);
   const [saisiTtc, setSaisiTtc] = useState(false);
   const [moisFact, setMoisFact] = useState(new Date().getMonth());
   const [moisEnc, setMoisEnc] = useState(new Date().getMonth());
@@ -295,6 +341,10 @@ export default function RentabilitePage() {
   const postesCategorie = (cat: keyof LignePnlMensuelle) => postes.filter((p) => categorieDeCompte(p.compte) === cat);
 
   const champ = 'rounded-xl border border-navy/10 bg-white/60 px-3 py-2 text-sm text-navy outline-none focus:border-brand/50';
+  // TVA proposée d'après le libellé, la catégorie et l'assujettissement du dossier ; le taux choisi
+  // à la main l'emporte jusqu'à la prochaine saisie.
+  const tvaProposee = devinerTva({ libelle, nature: typeSaisie, categorie: typeSaisie === 'charge' ? categorie : undefined, profil: profilFiscal });
+  const tva = tvaChoisie ?? tvaProposee.taux;
   const soumettre = (e: React.FormEvent) => {
     e.preventDefault();
     if (!libelle.trim() || montant <= 0) return;
@@ -308,6 +358,7 @@ export default function RentabilitePage() {
     }
     setLibelle('');
     setMontant(0);
+    setTvaChoisie(null);
   };
 
   // Import de produits depuis un CSV : colonnes libellé, montant HT, mois facturation (1-12),
@@ -360,15 +411,14 @@ export default function RentabilitePage() {
   /** « + » : nouvelle ligne libre (libellé à saisir, montants mois par mois) dans la catégorie. */
   const ajouterLigneLibre = (cat: keyof LignePnlMensuelle) => {
     const depart = Math.min(11, Math.max(0, moisClotureIndex + 1));
-    const assujetti = profilFiscal?.tva.assujetti !== false;
     const montantsMois: (number | null)[] = Array(12).fill(null);
     if (cat === 'caHt') {
-      ajouterPrevisionnel({ type: 'facture_a_venir', libelle: '', montantHt: 0, tauxTva: assujetti ? 20 : 0, moisIndex: depart, moisEncaissement: depart, statut: 'signee', montantsMois });
+      ajouterPrevisionnel({ type: 'facture_a_venir', libelle: '', montantHt: 0, tauxTva: devinerTva({ libelle: '', nature: 'produit', profil: profilFiscal }).taux, moisIndex: depart, moisEncaissement: depart, statut: 'signee', montantsMois });
       return;
     }
     const c = CATEGORIE_DE_LIGNE[cat];
     if (!c) return;
-    ajouterPrevisionnel({ type: 'charge_prevue', libelle: '', montantHt: 0, tauxTva: assujetti && !CATEGORIES_SANS_TVA.has(c) ? 20 : 0, moisIndex: depart, categorie: c, estFixe: false, montantsMois });
+    ajouterPrevisionnel({ type: 'charge_prevue', libelle: '', montantHt: 0, tauxTva: devinerTva({ libelle: '', nature: 'charge', categorie: c, profil: profilFiscal }).taux, moisIndex: depart, categorie: c, estFixe: false, montantsMois });
   };
   // Charges sociales reprises automatiquement du paramétrage (échéancier ou taux URSSAF).
   const chargesSocialesAuto = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesSocialesAuto ?? 0), 0);
@@ -382,8 +432,7 @@ export default function RentabilitePage() {
         : 'sur la rémunération visée du paramétrage';
   const changerCategorie = (c: CategorieCharge) => {
     setCategorie(c);
-    // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt.
-    if (CATEGORIES_SANS_TVA.has(c)) setTva(0);
+    setTvaChoisie(null); // la TVA proposée suit la nouvelle catégorie
   };
   const supprimerDoublonsUrssaf = () => {
     const liste = saisiesUrssafEnDoublon.map((m) => `• ${m.libelle} (${eur(m.montantHt)}, ${MOIS[m.moisIndex]})`).join('\n');
@@ -561,7 +610,14 @@ export default function RentabilitePage() {
             libelle: mv.libelle,
             renommer: {
               valeur: mv.libelle,
-              onValider: (v) => majPrevisionnel(mv.id, { libelle: v }),
+              // Nouvelle ligne : la TVA est devinée dès que le libellé est saisi.
+              onValider: (v) =>
+                majPrevisionnel(mv.id, {
+                  libelle: v,
+                  ...(mv.libelle === ''
+                    ? { tauxTva: devinerTva({ libelle: v, nature: mv.type === 'facture_a_venir' ? 'produit' : 'charge', categorie: mv.categorie, profil: profilFiscal }).taux }
+                    : {}),
+                }),
               badge: <span className="flex-none rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand">{nature}</span>,
             },
             supprimer: () => supprimerPrevisionnel(mv.id),
@@ -684,6 +740,7 @@ export default function RentabilitePage() {
           <option value="signee">Signé</option>
           <option value="prevue">Prévu</option>
         </select>
+        {selectTva(mv)}
       </div>
     </li>
   );
@@ -715,17 +772,43 @@ export default function RentabilitePage() {
             <option value="fixe">Fixe</option>
           </select>
         )}
-        <select
-          value={mv.delaiPaiementJours ?? 0}
-          onChange={(e) => majPrevisionnel(mv.id, { delaiPaiementJours: Number(e.target.value) })}
-          className={petitSelect}
-          title="Délai de paiement (décale le décaissement)"
-        >
-          {[0, 30, 45, 60].map((d) => (<option key={d} value={d}>{d === 0 ? 'Comptant' : `${d} jours`}</option>))}
-        </select>
+        <ChampDelai valeur={mv.delaiPaiementJours ?? 0} onChange={(j) => majPrevisionnel(mv.id, { delaiPaiementJours: j })} className={petitSelect} />
+        {selectTva(mv)}
       </div>
     </li>
   );
+  // TVA de la ligne : taux modifiable ; « sans TVA » pour salaires, cotisations, impôts, dotations ;
+  // mention quand le dossier n'est pas assujetti (TVA non récupérable ou non facturée).
+  const nonAssujetti = profilFiscal?.tva.assujetti === false;
+  const selectTva = (mv: MouvementPrevisionnel) =>
+    mv.type === 'charge_prevue' && CATEGORIES_SANS_TVA.has(mv.categorie ?? 'autresAchatsChargesExternes') ? (
+      <span className="text-[11px] text-slate-400">sans TVA</span>
+    ) : (
+      <span className="inline-flex items-center gap-1">
+        <select
+          value={mv.tauxTva}
+          onChange={(e) => majPrevisionnel(mv.id, { tauxTva: Number(e.target.value) })}
+          className={petitSelect}
+          title="Taux de TVA de la ligne"
+        >
+          {[...new Set<number>([...TAUX_TVA, mv.tauxTva])]
+            .sort((a, b) => a - b)
+            .map((t) => (
+              <option key={t} value={t}>
+                TVA {String(t).replace('.', ',')} %
+              </option>
+            ))}
+        </select>
+        {nonAssujetti && mv.tauxTva > 0 && (
+          <span
+            className="text-[10px] font-medium text-amber-700"
+            title={mv.type === 'facture_a_venir' ? 'Dossier non assujetti : pas de TVA facturée, le taux est ignoré.' : 'Dossier non assujetti : la TVA payée n’est pas récupérable, elle est comptée dans le coût.'}
+          >
+            {mv.type === 'facture_a_venir' ? 'ignorée' : 'non récupérable'}
+          </span>
+        )}
+      </span>
+    );
   const boutonSupprimer = (mv: MouvementPrevisionnel) => (
     <button onClick={() => supprimerPrevisionnel(mv.id)} className="text-slate-600 hover:text-rose-600" aria-label="Supprimer" title="Supprimer">
       <Trash2 className="h-4 w-4" />
@@ -919,8 +1002,8 @@ export default function RentabilitePage() {
             <option value="ht" className="bg-white">HT</option>
             <option value="ttc" className="bg-white">TTC</option>
           </select>
-          <select className={`${champ} md:col-span-1`} value={tva} onChange={(e) => setTva(Number(e.target.value))} title="Taux de TVA">
-            {[0, 5.5, 10, 20].map((t) => (<option key={t} value={t} className="bg-white">{t}%</option>))}
+          <select className={`${champ} md:col-span-1`} value={tva} onChange={(e) => setTvaChoisie(Number(e.target.value))} title={`TVA : ${tvaChoisie === null ? `proposée (${tvaProposee.raison})` : 'choisie'}`}>
+            {TAUX_TVA.map((t) => (<option key={t} value={t} className="bg-white">{String(t).replace('.', ',')} %</option>))}
           </select>
           <select className={`${champ} md:col-span-2`} value={moisFact} onChange={(e) => setMoisFact(Number(e.target.value))}>
             {MOIS.map((m, i) => (<option key={m} value={i} className="bg-white">{typeSaisie === 'produit' ? `Facture : ${m}` : `Mois : ${m}`}</option>))}
@@ -945,9 +1028,9 @@ export default function RentabilitePage() {
                 <option value="ponctuelle" className="bg-white">Ponctuelle</option>
                 <option value="fixe" className="bg-white">Fixe (12 mois)</option>
               </select>
-              <select className={`${champ} md:col-span-1`} value={delaiPaiement} onChange={(e) => setDelaiPaiement(Number(e.target.value))} title="Délai de paiement">
-                {[0, 30, 45, 60].map((d) => (<option key={d} value={d} className="bg-white">{d === 0 ? 'Comptant' : `${d} j`}</option>))}
-              </select>
+              <span className="md:col-span-1">
+                <ChampDelai valeur={delaiPaiement} onChange={setDelaiPaiement} className={`${champ} w-full`} />
+              </span>
               <button type="submit" className="rounded-full bg-brand px-5 py-2 text-sm font-medium text-white hover:bg-brand-soft md:col-span-1">Ajouter</button>
             </>
           )}
@@ -957,6 +1040,10 @@ export default function RentabilitePage() {
             Saisi en TTC : {eur(montant)} → <span className="font-medium text-navy">{eur(Math.round((montant / (1 + tva / 100)) * 100) / 100)} HT</span> retenu au compte de résultat (TVA {tva} %).
           </p>
         )}
+        <p className="mt-2 text-xs text-slate-600">
+          TVA {tvaChoisie === null ? 'proposée' : 'choisie'} : <span className="font-medium text-navy">{String(tva).replace('.', ',')} %</span>
+          {tvaChoisie === null ? <> · {tvaProposee.raison}</> : <button type="button" onClick={() => setTvaChoisie(null)} className="ml-2 text-brand hover:underline">revenir à la proposition ({String(tvaProposee.taux).replace('.', ',')} %)</button>}
+        </p>
         {importMsg && <p className="mt-2 text-xs text-emerald-600">{importMsg}</p>}
         <p className="mt-2 text-[11px] text-slate-500">
           Le montant peut être saisi HT ou TTC : le compte de résultat est tenu en HT, la trésorerie en TTC. Une charge fixe est reportée sur tous les mois (résultat et trésorerie). Le délai de paiement décale le décaissement dans le plan de trésorerie.
