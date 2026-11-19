@@ -21,6 +21,7 @@ Pour que le dossier de Zoé tombe juste une fois déployé, deux gestes sont à 
 - **Lignes « cumulé »** sous le CA, la marge brute, l'EBE et le résultat net.
 - **Nouveau look du résultat détaillé** (relevé financier, plus de grille type Excel, tient en largeur).
 - **Montants modifiables directement dans le tableau** (point 15 ci-dessous).
+- **Cotisations à l'IR calculées sur le bénéfice cumulé** (remplace l'échéancier dans le résultat, voir point 5) : cotisations d'un mois = cotisations sur le bénéfice cumulé à fin du mois − celles déjà comptées. Bénéfice = CA − charges, salaire de l'exploitant réintégré (non déductible à l'IR). Taux : le taux TNS du paramétrage (45 % de la rémunération nette, soit 31 % du bénéfice), maintenant modifiable à l'IR même avec un échéancier. L'échéancier URSSAF ne sert plus qu'à la trésorerie. Un mois en perte fait baisser les cotisations de l'année (reprise). Sous-ligne « dont cotisations sociales » sous « Salaires et charges ». Chez Zoé : 14 344 € de cotisations sur l'année (au lieu des 17 662 € de l'échéancier), résultat 11 876 €.
 
 ⚠️ **Après le geste 1, le chiffre principal de trésorerie monte fortement** (≈ 40 k€ fin novembre sur la copie de test). L'URSSAF n'est plus retirée que dans le « solde après fiscalité » du plan de trésorerie, comme pour tous les dossiers. Il faut donc trancher le **point 8** (afficher le solde après fiscalité en chiffre principal) avant de déployer, ou en même temps.
 
