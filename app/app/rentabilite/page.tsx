@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Trash2, Upload } from 'lucide-react';
+import { ChevronRight, Plus, Trash2, Upload } from 'lucide-react';
 import {
   MOIS,
   calculerPnl,
@@ -120,6 +120,38 @@ function CelluleSaisie({ valeur, onValider, titre, children }: { valeur: number;
   );
 }
 
+/** Libellé modifiable en place ; une ligne qui vient d'être ajoutée (libellé vide) prend le focus. */
+function ChampLibelle({ valeur, onValider }: { valeur: string; onValider: (v: string) => void }) {
+  return (
+    <input
+      key={valeur}
+      defaultValue={valeur}
+      autoFocus={valeur === ''}
+      placeholder="Libellé…"
+      size={1}
+      onBlur={(e) => {
+        const v = e.target.value.trim() || 'Nouvelle ligne';
+        if (v !== valeur) onValider(v);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+      title={valeur || 'Libellé de la ligne'}
+      className="-mx-1 min-w-0 flex-1 truncate rounded-md bg-transparent px-1 py-0.5 text-slate-700 outline-none placeholder:text-slate-400 hover:bg-white/80 focus:bg-white focus:ring-1 focus:ring-brand/50"
+    />
+  );
+}
+
+/** Catégorie de saisie créée par le « + » d'une ligne du compte de résultat. */
+const CATEGORIE_DE_LIGNE: Partial<Record<keyof LignePnlMensuelle, CategorieCharge>> = {
+  achatsMarchandisesMp: 'achatsMarchandisesMp',
+  autresAchatsChargesExternes: 'autresAchatsChargesExternes',
+  impotsEtTaxes: 'impotsEtTaxes',
+  salairesEtCharges: 'salairesEtCharges',
+  chargesFinancieres: 'chargesFinancieres',
+  chargesExceptionnelles: 'chargesExceptionnelles',
+};
+
 const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
   { valeur: 'autresAchatsChargesExternes', label: 'Charges externes' },
   { valeur: 'achatsMarchandisesMp', label: 'Achats / matières' },
@@ -127,6 +159,7 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
   { valeur: 'remunerationDirigeant', label: 'Rémunération du dirigeant' },
   { valeur: 'impotsEtTaxes', label: 'Impôts et taxes' },
   { valeur: 'chargesFinancieres', label: 'Charges financières' },
+  { valeur: 'chargesExceptionnelles', label: 'Charges exceptionnelles' },
 ];
 
 export default function RentabilitePage() {
@@ -272,8 +305,35 @@ export default function RentabilitePage() {
   };
 
   // Saisies manuelles rattachées à une catégorie de charge (pour le détail sous « Résultat détaillé »).
-  const saisiesCategorie = (cat: keyof LignePnlMensuelle) =>
-    previsionnels.filter((mv) => mv.type === 'charge_prevue' && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat);
+  // Saisies d'une ligne du compte de résultat (produits pour le CA), dans l'ordre : charges fixes,
+  // ponctuelles, puis lignes libres mois par mois ; chacune dans l'ordre de création (la plus
+  // récente en bas, juste au-dessus du « + »).
+  const libre = (mv: MouvementPrevisionnel) => mv.montantHt === 0;
+  const saisiesCategorie = (cat: keyof LignePnlMensuelle) => {
+    const liste = previsionnels.filter((mv) =>
+      cat === 'caHt'
+        ? mv.type === 'facture_a_venir'
+        : mv.type === 'charge_prevue' && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat,
+    );
+    const groupe = (mv: MouvementPrevisionnel) => (libre(mv) ? 2 : mv.estFixe ? 0 : 1);
+    return liste
+      .map((mv, k) => ({ mv, k }))
+      .sort((a, b) => groupe(a.mv) - groupe(b.mv) || b.k - a.k)
+      .map((x) => x.mv);
+  };
+  /** « + » : nouvelle ligne libre (libellé à saisir, montants mois par mois) dans la catégorie. */
+  const ajouterLigneLibre = (cat: keyof LignePnlMensuelle) => {
+    const depart = Math.min(11, Math.max(0, moisClotureIndex + 1));
+    const assujetti = profilFiscal?.tva.assujetti !== false;
+    const montantsMois: (number | null)[] = Array(12).fill(null);
+    if (cat === 'caHt') {
+      ajouterPrevisionnel({ type: 'facture_a_venir', libelle: '', montantHt: 0, tauxTva: assujetti ? 20 : 0, moisIndex: depart, moisEncaissement: depart, statut: 'signee', montantsMois });
+      return;
+    }
+    const c = CATEGORIE_DE_LIGNE[cat];
+    if (!c) return;
+    ajouterPrevisionnel({ type: 'charge_prevue', libelle: '', montantHt: 0, tauxTva: assujetti && !CATEGORIES_SANS_TVA.has(c) ? 20 : 0, moisIndex: depart, categorie: c, estFixe: false, montantsMois });
+  };
   // Charges sociales reprises automatiquement du paramétrage (échéancier ou taux URSSAF).
   const chargesSocialesAuto = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesSocialesAuto ?? 0), 0);
   const ligneAuto = (cat: keyof LignePnlMensuelle) => cat === 'salairesEtCharges' && chargesSocialesAuto !== 0;
@@ -313,10 +373,32 @@ export default function RentabilitePage() {
     saisir?: (mois: number, valeur: number) => void;
     modifie?: (mois: number) => boolean;
     titre?: string;
+    /** Libellé modifiable en place (saisies). */
+    renommer?: { valeur: string; onValider: (v: string) => void; badge?: React.ReactNode };
+    supprimer?: () => void;
   }) => (
-    <tr key={o.cle} className="bg-navy/[0.025] text-[12px]">
+    <tr key={o.cle} className="group bg-navy/[0.025] text-[12px]">
       <td className="max-w-[17rem] py-1 pl-6 pr-4 text-left text-slate-600 max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white" title={o.titre}>
-        <span className="block truncate">{o.libelle}</span>
+        {o.renommer ? (
+          <span className="flex items-center gap-1">
+            <ChampLibelle valeur={o.renommer.valeur} onValider={o.renommer.onValider} />
+            {o.renommer.badge}
+            {o.supprimer && (
+              <button
+                type="button"
+                tabIndex={-1} // hors tabulation : Tab va du libellé directement à janvier
+                onClick={o.supprimer}
+                className="flex-none rounded p-0.5 text-slate-400 opacity-0 transition hover:text-rose-600 focus:opacity-100 group-hover:opacity-100"
+                aria-label="Supprimer la ligne"
+                title="Supprimer la ligne"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            )}
+          </span>
+        ) : (
+          <span className="block truncate">{o.libelle}</span>
+        )}
         {o.sousTitre && <span className="block truncate text-[10px] text-slate-400">{o.sousTitre}</span>}
       </td>
       {o.valeurs.map((v, i) => {
@@ -346,13 +428,31 @@ export default function RentabilitePage() {
     const corrections = correctionsTableau(cat);
     const saisies = saisiesCategorie(cat);
     const postesC = postesCategorie(cat);
-    if (postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0) {
+    const vide = postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0;
+    const plus = cat !== 'amortissements' && (
+      <tr className="bg-navy/[0.025]">
+        <td colSpan={nbColonnes} className="pb-2 pl-5 pt-1">
+          <button
+            type="button"
+            onClick={() => ajouterLigneLibre(cat)}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-brand hover:bg-brand/10"
+          >
+            <Plus className="h-3.5 w-3.5" /> {cat === 'caHt' ? 'Ajouter un produit' : 'Ajouter une charge'}
+          </button>
+          <span className="ml-2 text-[10.5px] text-slate-400">libellé libre, puis montants mois par mois</span>
+        </td>
+      </tr>
+    );
+    if (vide) {
       return (
-        <tr className="bg-navy/[0.025]">
-          <td colSpan={nbColonnes} className="py-2 pl-6 text-xs text-slate-600">
-            Aucun détail pour cette catégorie. Saisissez un montant directement dans le tableau, importez un FEC ou ajoutez une charge plus bas.
-          </td>
-        </tr>
+        <>
+          <tr className="bg-navy/[0.025]">
+            <td colSpan={nbColonnes} className="pl-6 pt-2 text-xs text-slate-600">
+              Rien dans cette catégorie pour l’instant.
+            </td>
+          </tr>
+          {plus}
+        </>
       );
     }
     return (
@@ -372,23 +472,34 @@ export default function RentabilitePage() {
         {corrections.length > 0 &&
           ligneDetail({
             cle: 'corrections',
-            libelle: 'Corrections saisies dans le tableau',
+            libelle: cat === 'caHt' ? 'Réalisé (import ou corrections du tableau)' : 'Corrections saisies dans le tableau',
             sousTitre: 'modifiables sur la ligne du dessus',
             valeurs: entreesReel.pnl.map((m) => m[cat] ?? 0),
           })}
         {saisies.map((mv) => {
           const ignoree = mv.moisIndex <= moisClotureIndex;
+          const nature =
+            libre(mv) ? 'mois par mois'
+            : mv.type === 'facture_a_venir' ? (mv.statut === 'prevue' ? 'prévu' : 'signé')
+            : mv.categorie === 'remunerationDirigeant' ? 'rémunération'
+            : mv.estFixe ? 'fixe' : 'ponctuelle';
+          const delaiEnc = mv.type === 'facture_a_venir' ? (mv.moisEncaissement ?? mv.moisIndex) - mv.moisIndex : 0;
           return ligneDetail({
             cle: mv.id,
-            libelle: (
-              <>
-                {mv.libelle}{' '}
-                <span className="rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand">
-                  {mv.categorie === 'remunerationDirigeant' ? 'rémunération' : mv.estFixe ? 'fixe' : 'ponctuelle'}
-                </span>
-              </>
-            ),
-            sousTitre: ignoree ? 'mois clôturé : remplacée par le réalisé' : mv.delaiPaiementJours ? `paiement à ${mv.delaiPaiementJours} jours` : undefined,
+            libelle: mv.libelle,
+            renommer: {
+              valeur: mv.libelle,
+              onValider: (v) => majPrevisionnel(mv.id, { libelle: v }),
+              badge: <span className="flex-none rounded-full bg-brand/10 px-1.5 py-px text-[9.5px] font-medium text-brand">{nature}</span>,
+            },
+            supprimer: () => supprimerPrevisionnel(mv.id),
+            sousTitre: ignoree
+              ? 'mois clôturé : remplacée par le réalisé'
+              : mv.delaiPaiementJours
+                ? `paiement à ${mv.delaiPaiementJours} jours`
+                : delaiEnc > 0
+                  ? `encaissé ${delaiEnc} mois plus tard`
+                  : undefined,
             titre: mv.libelle,
             valeurs: Array.from({ length: 12 }, (_, i) => (ignoree || i <= moisClotureIndex ? 0 : montantSaisieMois(mv, i))),
             saisir: ignoree ? undefined : (mois, valeur) => saisirMoisSaisie(mv, mois, valeur),
@@ -433,6 +544,7 @@ export default function RentabilitePage() {
             </td>
           </tr>
         )}
+        {plus}
       </>
     );
   };
@@ -504,13 +616,22 @@ export default function RentabilitePage() {
             </thead>
             <tbody>
               {lignes.map((l, idx) => {
-                const cliquable = l.kind === 'charge' && !!l.cat;
+                const cliquable = (l.kind === 'charge' || l.kind === 'produit') && !!l.cat;
                 const ouvert = cliquable && catOuverte === l.cat;
                 // Ligne cumulée : petite ligne rattachée au sous-total juste au-dessus.
                 const estCumul = l.kind === 'cumul' || l.kind === 'dont';
                 // Détail des salaires ouvert : la sous-ligne « dont cotisations » ferait doublon avec le détail.
                 const masquee = (x?: LigneSIG) => x?.kind === 'dont' && catOuverte === 'salairesEtCharges';
                 if (masquee(l)) return null;
+                // Le détail d'une catégorie ouverte s'affiche après ses sous-lignes (« cumulé »), pour
+                // ne pas les détacher de leur ligne : on le rattache à la dernière ligne du groupe.
+                let porteur = idx;
+                while (porteur > 0 && (lignes[porteur].kind === 'cumul' || lignes[porteur].kind === 'dont')) porteur--;
+                const lp = lignes[porteur];
+                const sousLigneVisible = (x?: LigneSIG) => (x?.kind === 'cumul' || x?.kind === 'dont') && !masquee(x);
+                const finDeGroupe = !sousLigneVisible(lignes[idx + 1]);
+                const detailIci =
+                  finDeGroupe && (lp.kind === 'charge' || lp.kind === 'produit') && !!lp.cat && catOuverte === lp.cat;
                 const suivante = lignes[idx + 1];
                 const suiviDUnCumul = suivante?.kind === 'cumul' || (suivante?.kind === 'dont' && !masquee(suivante));
                 const derniere = idx === lignes.length - 1;
@@ -572,7 +693,7 @@ export default function RentabilitePage() {
                         {montant(totalLigne(l))}
                       </td>
                     </tr>
-                    {ouvert && detailCategorie(l.cat as keyof LignePnlMensuelle)}
+                    {detailIci && detailCategorie(lp.cat as keyof LignePnlMensuelle)}
                   </Fragment>
                 );
               })}
@@ -686,6 +807,15 @@ export default function RentabilitePage() {
                         className="w-40 rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-sm font-medium text-slate-800 hover:border-navy/10 focus:border-brand/50 focus:bg-white focus:outline-none"
                       />
                     </td>
+                    {libre(mv) ? (
+                      <>
+                        <td className="!text-right text-xs text-slate-600">
+                          {eur(Array.from({ length: 12 }, (_, i) => montantSaisieMois(mv, i)).reduce((a, b) => a + b, 0))}
+                        </td>
+                        <td className="text-xs text-slate-500">mois par mois</td>
+                      </>
+                    ) : (
+                      <>
                     <td className="!text-right">
                       <input
                         type="number"
@@ -703,9 +833,15 @@ export default function RentabilitePage() {
                         {MOIS.map((m, i) => (<option key={m} value={i}>{m}</option>))}
                       </select>
                     </td>
+                      </>
+                    )}
                     <td className="text-[11px] text-slate-500">
                       {mv.type === 'facture_a_venir' ? (
-                        `Encaissé ${MOIS_COURT[mv.moisEncaissement ?? mv.moisIndex]}`
+                        libre(mv)
+                          ? (mv.moisEncaissement ?? mv.moisIndex) === mv.moisIndex
+                            ? 'Encaissé le mois même'
+                            : `Encaissé ${(mv.moisEncaissement ?? mv.moisIndex) - mv.moisIndex} mois plus tard`
+                          : `Encaissé ${MOIS_COURT[mv.moisEncaissement ?? mv.moisIndex]}`
                       ) : (
                         <span className="inline-flex items-center gap-1.5">
                           {mv.type === 'charge_prevue' && (
