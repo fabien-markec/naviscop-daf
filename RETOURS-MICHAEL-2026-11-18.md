@@ -109,12 +109,15 @@ Colonne de novembre en vert pâle dans **Résultat détaillé** (Rentabilité) e
 
 ### 11. Mois de tréso d'avance : rappeler l'objectif [11:35 → 11:45]
 Sous « 5.1 », afficher « objectif : 2 mois (paramétrage) » et colorer selon l'atteinte. Code : `app/app/page.tsx:312-318`.
+**Fait (19/11).** « objectif : N mois (paramétrage) » sous la valeur ; vert si atteint, orange en dessous, rouge sous 1 mois.
 
 ### 12. Seuil de rentabilité : finir la phrase [11:46 → 11:55]
 « CA à atteindre » devient « CA à atteindre pour être rentable ». Code : `app/app/page.tsx:249`.
+**Fait (19/11).**
 
 ### 13. Nouvelle alerte : CA de fin d'année par rapport à l'objectif [08:59 → 09:12]
 Le CA projeté atteint 79,1 % de l'objectif (voyant de gestion), mais aucune alerte ne le dit. On ajoute une alerte orange quand le CA projeté est sous l'objectif.
+**Fait (19/11).** Alerte orange « Le chiffre d'affaires prévu à fin d'année (X €) n'atteint que N % de votre objectif de Y € : il manque Z €. » (chez Zoé : 79 %, il manque 17 800 €).
 
 ---
 
