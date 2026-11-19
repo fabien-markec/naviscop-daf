@@ -111,7 +111,12 @@ export default function DashboardPage() {
       {/* Bandeau décision */}
       <StatBar
         stats={[
-          { label: vue === 'annee' ? 'Trésorerie fin d’année' : `Trésorerie à fin ${nomMoisRef}`, value: eur(soldeADate), tone: soldeADate < 0 ? 'negative' : 'neutral' },
+          {
+            label: vue === 'annee' ? 'Trésorerie fin d’année' : `Trésorerie à fin ${nomMoisRef}`,
+            value: eur(soldeADate),
+            hint: apresFiscalite ? `après URSSAF, impôt, TVA · ${eur(tresorerie.parMois[vue === 'annee' ? 11 : moisRef].soldeFin)} avant` : undefined,
+            tone: soldeADate < 0 ? 'negative' : 'neutral',
+          },
           {
             label: 'Trésorerie à 3 mois',
             value: eur(kpis.tresorerie3Mois),
