@@ -61,7 +61,7 @@ Relecture du moteur, de l'app et de l'import, puis passage des 14 pages sur 5 do
 - [ ] Import FEC : comptes 74 à 79 (subventions, produits financiers et exceptionnels, reprises) aujourd'hui comptés en CA, et 69 (IS) ignoré.
 - [ ] Exercice décalé (juillet → juin) : réindexer les mois depuis le début d'exercice ? (aujourd'hui signalé seulement).
 - [x] À l'IR, la rémunération de l'exploitant réduit le résultat affiché alors qu'elle n'est pas déductible : présentation voulue ? **Tranché (Fabien, 19/11) :** elle ne sort que du plan de trésorerie (IR et micro). Dans Rentabilité, ligne « Prélèvements de l'exploitant (hors résultat) » sous le résultat.
-- [x] Seuil de rentabilité : il prend toutes les charges hors achats, l'alerte « charges fixes » seulement les charges fixes. Une seule définition ? **Tranché (Fabien, 19/11) :** uniquement les charges marquées fixes (estimation conservée si aucune n'est marquée).
+- [x] Seuil de rentabilité : il prend toutes les charges hors achats, l'alerte « charges fixes » seulement les charges fixes. Une seule définition ? **Tranché (Fabien, 19/11) :** une seule formule, la classique : charges fixes (toutes les charges hors achats) ÷ taux de marge. L'alerte « charges fixes » garde les charges marquées fixes (retour de Michaël, point 3).
 - [ ] Cash disponible : compter le déblocage d'un emprunt à venir face à l'achat qu'il finance ?
 - [ ] Charges fixes déclarées à part (ancienne saisie) : les intégrer au plan de trésorerie ?
 - [x] Prestations de services : TVA exigible à l'encaissement plutôt qu'à la facturation ? **Tranché (Fabien, 19/11) :** à renseigner dans le profil du dossier (Paramétrage) : TVA sur les débits, sur les encaissements, ou exonéré.
