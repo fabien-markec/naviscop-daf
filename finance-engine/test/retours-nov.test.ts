@@ -270,3 +270,15 @@ test('ligne libre — charge exceptionnelle saisie mois par mois', () => {
   assert.equal(e.cash[6].decaissements, 400);
   assert.equal(e.pnl[5].chargesExceptionnelles, 0);
 });
+
+test('dotation aux amortissements saisie — dans le résultat, jamais en trésorerie', () => {
+  const e = fusionnerPrevisionnels(base(0), [
+    charge('amort', 'Amortissement véhicule', 300, 0, { tauxTva: 20, categorie: 'amortissements', estFixe: true }),
+  ]);
+  for (let i = 0; i < 12; i++) {
+    assert.equal(e.pnl[i].amortissements, 300);
+    assert.equal(e.cash[i].decaissements, 0, `mois ${i} : pas de sortie d'argent`);
+  }
+  assert.ok(!(e.chargesFixes ?? []).some((c) => c.id === 'amort'), 'pas dans les charges fixes à payer (cash disponible)');
+  assert.equal(calculerPnl(e.pnl).annuel.resultatNet, -3600);
+});

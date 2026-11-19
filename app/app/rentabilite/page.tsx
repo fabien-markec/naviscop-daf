@@ -150,6 +150,7 @@ const CATEGORIE_DE_LIGNE: Partial<Record<keyof LignePnlMensuelle, CategorieCharg
   salairesEtCharges: 'salairesEtCharges',
   chargesFinancieres: 'chargesFinancieres',
   chargesExceptionnelles: 'chargesExceptionnelles',
+  amortissements: 'amortissements',
 };
 
 const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
@@ -160,6 +161,7 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
   { valeur: 'impotsEtTaxes', label: 'Impôts et taxes' },
   { valeur: 'chargesFinancieres', label: 'Charges financières' },
   { valeur: 'chargesExceptionnelles', label: 'Charges exceptionnelles' },
+  { valeur: 'amortissements', label: 'Dotations aux amortissements' },
 ];
 
 export default function RentabilitePage() {
@@ -429,7 +431,7 @@ export default function RentabilitePage() {
     const saisies = saisiesCategorie(cat);
     const postesC = postesCategorie(cat);
     const vide = postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0;
-    const plus = cat !== 'amortissements' && (
+    const plus = (
       <tr className="bg-navy/[0.025]">
         <td colSpan={nbColonnes} className="pb-2 pl-5 pt-1">
           <button
@@ -437,9 +439,11 @@ export default function RentabilitePage() {
             onClick={() => ajouterLigneLibre(cat)}
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-brand hover:bg-brand/10"
           >
-            <Plus className="h-3.5 w-3.5" /> {cat === 'caHt' ? 'Ajouter un produit' : 'Ajouter une charge'}
+            <Plus className="h-3.5 w-3.5" /> {cat === 'caHt' ? 'Ajouter un produit' : cat === 'amortissements' ? 'Ajouter une dotation' : 'Ajouter une charge'}
           </button>
-          <span className="ml-2 text-[10.5px] text-slate-400">libellé libre, puis montants mois par mois</span>
+          <span className="ml-2 text-[10.5px] text-slate-400">
+            libellé libre, puis montants mois par mois{cat === 'amortissements' ? ' · sans effet sur la trésorerie' : ''}
+          </span>
         </td>
       </tr>
     );

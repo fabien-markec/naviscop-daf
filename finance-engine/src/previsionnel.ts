@@ -17,7 +17,8 @@ export type CategorieCharge =
   | 'remunerationDirigeant'
   | 'impotsEtTaxes'
   | 'chargesFinancieres'
-  | 'chargesExceptionnelles';
+  | 'chargesExceptionnelles'
+  | 'amortissements';
 
 /** Ligne du compte de résultat alimentée par une catégorie de saisie. */
 export function categoriePnl(
@@ -32,6 +33,7 @@ export const CATEGORIES_SANS_TVA: ReadonlySet<CategorieCharge> = new Set<Categor
   'salairesEtCharges',
   'remunerationDirigeant',
   'impotsEtTaxes',
+  'amortissements',
 ]);
 
 /** Libellés qui désignent des cotisations sociales (URSSAF, caisses de retraite des libéraux). */
@@ -137,8 +139,11 @@ export function fusionnerPrevisionnels(
         const sansTva = CATEGORIES_SANS_TVA.has(catSaisie);
         const dec = decalageMois(mv.delaiPaiementJours);
         // La rémunération du dirigeant a sa propre ligne « Rémunération à venir » : pas dans les charges fixes.
+        // Dotation aux amortissements : charge du résultat sans sortie d'argent (l'achat du bien se
+        // saisit à part, en investissement ou en mouvement bancaire).
+        const sansTresorerie = catSaisie === 'amortissements';
         const compteCommeFixe = !!mv.estFixe && !estRemuneration;
-        if (compteCommeFixe && i > moisClotureIndex) {
+        if (compteCommeFixe && !sansTresorerie && i > moisClotureIndex) {
           chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: mv.montantHt, origine: 'saisie' });
         }
         // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre,
@@ -151,7 +156,7 @@ export function fusionnerPrevisionnels(
           if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + montant;
           if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
-          if (p >= 0 && p <= 11) cash[p].decaissements += sansTva ? montant : montant * (1 + mv.tauxTva / 100);
+          if (!sansTresorerie && p >= 0 && p <= 11) cash[p].decaissements += sansTva ? montant : montant * (1 + mv.tauxTva / 100);
         }
         break;
       }
