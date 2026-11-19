@@ -102,6 +102,7 @@ function mapPrevisionnel(r: Record<string, unknown>): MouvementPrevisionnel {
     montantsMois: Array.isArray(r.montants_mois)
       ? (r.montants_mois as unknown[]).map((v) => (v == null ? null : n(v)))
       : undefined,
+    investissement: (r.investissement ?? undefined) as MouvementPrevisionnel['investissement'],
   };
 }
 
@@ -401,6 +402,7 @@ export async function ajouterPrevisionnelDb(
       mois_encaissement: mv.moisEncaissement ?? null, statut: mv.statut ?? null,
       est_fixe: mv.estFixe ?? null, delai_paiement_jours: mv.delaiPaiementJours ?? null,
       sens_cash: mv.sensCash ?? null, montants_mois: mv.montantsMois ?? null,
+      investissement: mv.investissement ?? null,
     })
     .select('*')
     .single();
@@ -414,7 +416,7 @@ export async function majPrevisionnelDb(id: string, patch: Partial<MouvementPrev
     libelle: 'libelle', montantHt: 'montant_ht', tauxTva: 'taux_tva', moisIndex: 'mois_index',
     categorie: 'categorie', moisEncaissement: 'mois_encaissement', statut: 'statut',
     estFixe: 'est_fixe', delaiPaiementJours: 'delai_paiement_jours', sensCash: 'sens_cash',
-    montantsMois: 'montants_mois',
+    montantsMois: 'montants_mois', investissement: 'investissement',
   };
   const upd: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) if (map[k]) upd[map[k]] = v;

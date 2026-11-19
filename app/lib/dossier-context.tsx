@@ -253,7 +253,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
     const moisCourant = moisEnCoursExercice(actif?.exercice);
     const moisRef = vuePeriode === 'annee' ? 11 : vuePeriode === 'perso' ? (moisPerso ?? moisCourant) : moisCourant;
     const fusion = actif
-      ? appliquerCoutDirigeantIS(fusionnerPrevisionnels(actif.entreesBase, actif.previsionnels, clot), clot)
+      ? appliquerCoutDirigeantIS(fusionnerPrevisionnels(actif.entreesBase, actif.previsionnels, clot, actif.exercice), clot)
       : base;
     // URSSAF saisie à la main ET échéancier du paramétrage rempli = double compte à signaler.
     const profil = actif?.entreesBase.profilFiscal;
