@@ -77,6 +77,7 @@ Michaël : « quand on est à l'IR, peut-être ici avant le résultat, le [bén�
 **Ce qu'on voit :** l'EBE affiché (13 000 €) est le **total annuel projeté**. Or Zoé saisit son CA au réel, mois après mois : il n'y a pas de CA prévu en octobre, novembre et décembre, alors que les charges prévues y sont. L'EBE de fin d'année est donc tiré vers le bas.
 **Demande :** afficher EBE, résultat net et marge brute **cumulés à fin du mois en cours** (fin novembre). Chez Zoé : EBE 14 612 €, résultat 13 942 €.
 **Proposition :** la carte montre le cumul à fin novembre, avec en petit « projection fin d'année : X € ». Code : `app/app/rentabilite/page.tsx:173-176`.
+**Fait (18/11).** CA, marge brute, EBE et résultat net cumulés à fin du mois choisi (sélecteur « Je me situe à fin [mois] »), l'année en rappel ; lignes « cumulé » dans le résultat détaillé.
 
 ### 8. Tableau de bord : trésorerie avant ou après fiscalité ? [07:05 → 07:26]
 Michaël propose d'afficher plutôt le **solde après fiscalité**, « qui permettrait de voir l'argent réellement sur le compte ».
@@ -104,6 +105,7 @@ Il faut aussi que la hausse des **charges sociales** soit calculée automatiquem
 
 ### 10. Surligner le mois en cours [04:51 → 05:10 et 06:15 → 06:30]
 Colonne de novembre en vert pâle dans **Résultat détaillé** (Rentabilité) et dans le **Détail mensuel** du plan de trésorerie.
+**Fait (19/11), en bleu** (couleur de l'app) : colonne du mois dans le résultat détaillé, ligne du mois dans le plan de trésorerie (pastille « en cours »), bande sur les graphiques.
 
 ### 11. Mois de tréso d'avance : rappeler l'objectif [11:35 → 11:45]
 Sous « 5.1 », afficher « objectif : 2 mois (paramétrage) » et colorer selon l'atteinte. Code : `app/app/page.tsx:312-318`.
