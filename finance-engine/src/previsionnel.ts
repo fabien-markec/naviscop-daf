@@ -5,7 +5,8 @@
  * Ils se superposent aux entrées de base pour projeter la trésorerie et le résultat.
  */
 import type { EntreesMoteur, LignePnlMensuelle, LigneCashMensuelle } from './types.ts';
-import { projeterFiscalite } from './profil-fiscal.ts';
+import { projeterFiscalite, type ProfilFiscal } from './profil-fiscal.ts';
+import { resultatNet } from './pnl.ts';
 
 export type TypePrevisionnel = 'facture_a_venir' | 'charge_prevue' | 'investissement' | 'mouvement_bancaire';
 
@@ -169,9 +170,25 @@ export function appliquerCoutDirigeantIS(entrees: EntreesMoteur, moisClotureInde
 }
 
 /**
+ * Réel IR : part du bénéfice (avant cotisations, rémunération de l'exploitant réintégrée) qui part
+ * en cotisations sociales. Le taux TNS du paramétrage (défaut 45 %) porte sur la rémunération
+ * nette : un bénéfice B finance R + t·R, donc cotisations = B × t / (1 + t) (≈ 31 % à 45 %).
+ * Même convention que la capacité de rémunération (coût = rémunération × (1 + t)).
+ */
+export function tauxCotisationsSurBenefice(profil: ProfilFiscal): number {
+  const t = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
+  return t / (1 + t);
+}
+
+/**
  * Pour un dossier à l'IR ou en micro : reporte dans le résultat (« Salaires et charges ») les
- * cotisations URSSAF projetées par le paramétrage (échéancier saisi, taux sur la rémunération ou
- * taux micro sur le CA). Sans cela, elles n'apparaissaient que dans la trésorerie.
+ * cotisations sociales de l'exploitant. Sans cela, elles n'apparaissaient que dans la trésorerie.
+ *  - Réel IR : calculées sur le **bénéfice cumulé** depuis janvier (CA − charges, rémunération de
+ *    l'exploitant réintégrée car non déductible à l'IR). Cotisation d'un mois = cotisations sur le
+ *    bénéfice cumulé à fin du mois − cotisations déjà comptées à fin du mois précédent : un mois
+ *    en perte fait baisser les cotisations de l'année (reprise). L'échéancier URSSAF du
+ *    paramétrage ne sert plus qu'à la trésorerie (dates de prélèvement réelles).
+ *  - Micro : taux micro sur le CA du mois.
  * À l'IS, elles sont déjà reprises par `appliquerCoutDirigeantIS`. Seuls les mois non clôturés
  * sont concernés (les mois réalisés contiennent déjà les vraies cotisations). La trésorerie
  * n'est pas touchée : le paiement est déjà superposé par la fiscalité projetée.
@@ -179,6 +196,25 @@ export function appliquerCoutDirigeantIS(entrees: EntreesMoteur, moisClotureInde
 export function appliquerChargesSocialesExploitant(entrees: EntreesMoteur, moisClotureIndex = -1): EntreesMoteur {
   const p = entrees.profilFiscal;
   if (!p || (p.regimeFiscal !== 'REEL_IR' && p.regimeFiscal !== 'MICRO')) return entrees;
+  if (p.regimeFiscal === 'REEL_IR') {
+    const taux = tauxCotisationsSurBenefice(p);
+    let beneficeCumule = 0;
+    let dejaCompte = 0;
+    const pnl = entrees.pnl.map((m, i) => {
+      if (i <= moisClotureIndex) return m;
+      beneficeCumule += resultatNet(m) + (m.dontRemunerationDirigeant ?? 0);
+      const cible = Math.round(Math.max(0, beneficeCumule) * taux * 100) / 100;
+      const cotisation = Math.round((cible - dejaCompte) * 100) / 100;
+      dejaCompte = cible;
+      if (cotisation === 0) return m;
+      return {
+        ...m,
+        salairesEtCharges: m.salairesEtCharges + cotisation,
+        dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + cotisation,
+      };
+    });
+    return { ...entrees, pnl };
+  }
   const proj = projeterFiscalite(entrees, p);
   const pnl = entrees.pnl.map((m, i) => {
     const urssaf = proj.parMois[i].urssaf;

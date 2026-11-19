@@ -146,18 +146,22 @@ test('pas de TVA sur une rémunération, une cotisation ou un impôt (même si 2
   assert.equal(e.pnl[3].dontRemunerationDirigeant, 2500);
 });
 
-test('URSSAF à l’IR — l’échéancier du paramétrage entre dans le résultat, pas une 2e fois en tréso', () => {
+const TAUX_BENEFICE = 0.45 / 1.45; // taux TNS 45 % sur la rémunération nette ≈ 31 % du bénéfice
+const proche = (a: number, b: number, msg?: string) => assert.ok(Math.abs(a - b) < 0.02, `${msg ?? ''} ${a} ≠ ${b}`);
+
+test('URSSAF à l’IR — cotisations sur le bénéfice cumulé dans le résultat, pas une 2e fois en tréso', () => {
   const e = base(5600, 2500, profilIr());
   const avec = appliquerChargesSocialesExploitant(e, -1);
   for (let i = 0; i < 12; i++) {
-    assert.equal(avec.pnl[i].salairesEtCharges, ECHEANCIER_URSSAF[i]);
-    assert.equal(avec.pnl[i].dontChargesSocialesAuto ?? 0, ECHEANCIER_URSSAF[i]);
+    // Bénéfice de 5 600 chaque mois : cotisations régulières, quel que soit l'échéancier.
+    proche(avec.pnl[i].salairesEtCharges, 5600 * TAUX_BENEFICE, `mois ${i}`);
+    proche(avec.pnl[i].dontChargesSocialesAuto ?? 0, 5600 * TAUX_BENEFICE);
   }
-  assert.deepEqual(avec.cash, e.cash, 'la trésorerie est inchangée (déjà prélevée par la fiscalité)');
+  assert.deepEqual(avec.cash, e.cash, 'la trésorerie est inchangée (échéancier prélevé par la fiscalité)');
   // Mois clôturés : le réalisé contient déjà les cotisations.
   const clot = appliquerChargesSocialesExploitant(e, 4);
   assert.equal(clot.pnl[4].salairesEtCharges, 0);
-  assert.equal(clot.pnl[5].salairesEtCharges, 167);
+  proche(clot.pnl[5].salairesEtCharges, 5600 * TAUX_BENEFICE);
   // À l'IS : rien ici, c'est appliquerCoutDirigeantIS qui s'en charge.
   const is = base(5600, 2500, { ...profilIr(), statutJuridique: 'SAS_SASU', regimeFiscal: 'REEL_IS' });
   assert.deepEqual(appliquerChargesSocialesExploitant(is, -1).pnl, is.pnl);
@@ -166,10 +170,44 @@ test('URSSAF à l’IR — l’échéancier du paramétrage entre dans le résul
   assert.equal(coutIs.pnl[0].dontChargesSocialesAuto, 2500 * 0.45);
 });
 
+test('URSSAF à l’IR — la rémunération de l’exploitant est réintégrée au bénéfice (non déductible)', () => {
+  // CA 5 000/mois, loyer 1 000, Zoé se verse 2 500 : bénéfice = 4 000/mois (pas 1 500).
+  const e = fusionnerPrevisionnels(base(5000, 2500, profilIr()), [
+    charge('loyer', 'Loyer', 1000, 0, { estFixe: true, tauxTva: 0 }),
+    charge('zoe', 'Salaire Zoé', 2500, 0, { estFixe: true, categorie: 'remunerationDirigeant' }),
+  ]);
+  const avec = appliquerChargesSocialesExploitant(e, -1);
+  proche(avec.pnl[0].dontChargesSocialesAuto ?? 0, 4000 * TAUX_BENEFICE);
+  proche(avec.pnl[0].salairesEtCharges, 2500 + 4000 * TAUX_BENEFICE, 'salaire + cotisations');
+  // Sur l'année : 48 000 de bénéfice → ≈ 14 897 de cotisations ; résultat = 48 000 − 30 000 − cotisations.
+  proche(calculerPnl(avec.pnl).annuel.resultatNet, 48000 - 30000 - 48000 * TAUX_BENEFICE, 'résultat annuel');
+});
+
+test('URSSAF à l’IR — un mois en perte fait baisser les cotisations cumulées (reprise), jamais sous zéro', () => {
+  const e = base(0, 0, profilIr());
+  const ca = [6000, 6000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const loyer = 2000;
+  e.pnl = e.pnl.map((m, i) => ({ ...m, caHt: ca[i], autresAchatsChargesExternes: loyer }));
+  const avec = appliquerChargesSocialesExploitant(e, -1);
+  const cot = avec.pnl.map((m) => m.dontChargesSocialesAuto ?? 0);
+  proche(cot[0], 4000 * TAUX_BENEFICE, 'janvier : bénéfice 4 000');
+  proche(cot[2], -2000 * TAUX_BENEFICE, 'mars en perte : reprise');
+  // Bénéfice cumulé : 4 000, 8 000, 6 000, 4 000, 2 000, 0, puis négatif : plus rien à reprendre.
+  proche(cot.slice(0, 6).reduce((a, b) => a + b, 0), 0, 'à fin juin, bénéfice cumulé nul');
+  for (let i = 6; i < 12; i++) assert.equal(cot[i], 0, `mois ${i} : bénéfice cumulé négatif, pas de cotisation négative`);
+});
+
 test('URSSAF à l’IR — les cotisations reprises sont réintégrées dans la capacité de rémunération', () => {
   const e = appliquerChargesSocialesExploitant(base(5600, 2500, profilIr()), -1);
-  const total = ECHEANCIER_URSSAF.reduce((a, b) => a + b, 0);
+  const total = e.pnl.reduce((a, m) => a + (m.dontChargesSocialesAuto ?? 0), 0);
+  proche(total, 5600 * 12 * TAUX_BENEFICE);
   assert.equal(capaciteRemunerationAnnuelle(e), calculerPnl(e.pnl).annuel.caf + total);
+});
+
+test('URSSAF en micro — toujours le taux micro sur le CA du mois', () => {
+  const micro: ProfilFiscal = { ...profilIr(), regimeFiscal: 'MICRO', chargesSociales: { periodicite: 'mensuel', tauxMicroSocial: 0.246 } };
+  const avec = appliquerChargesSocialesExploitant(base(5000, 0, micro), -1);
+  proche(avec.pnl[3].dontChargesSocialesAuto ?? 0, 5000 * 0.246);
 });
 
 test('saisies URSSAF manuelles — repérées pour éviter le double compte avec l’échéancier', () => {
