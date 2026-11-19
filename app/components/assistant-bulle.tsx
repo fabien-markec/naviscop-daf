@@ -25,7 +25,7 @@ function cleMois(): string {
 }
 
 export function AssistantBulle() {
-  const { nom, metier, entrees, tableauDeBord, connecte } = useDossier();
+  const { actifId, nom, metier, entrees, tableauDeBord, connecte } = useDossier();
   const { kpis, pnl, tresorerie, alertes } = tableauDeBord;
   const [ouvert, setOuvert] = useState(false);
   const [messages, setMessages] = useState<Tour[]>([]);
@@ -34,6 +34,16 @@ export function AssistantBulle() {
   const [erreur, setErreur] = useState('');
   const [usage, setUsage] = useState(0);
   const finRef = useRef<HTMLDivElement>(null);
+  const dossierRef = useRef(actifId);
+
+  // Nouvelle conversation à chaque changement de dossier : l'historique parlait des chiffres d'un
+  // autre dossier (et serait renvoyé à l'IA comme contexte).
+  useEffect(() => {
+    dossierRef.current = actifId;
+    setMessages([]);
+    setErreur('');
+    setSaisie('');
+  }, [actifId]);
 
   useEffect(() => {
     try {
@@ -84,6 +94,7 @@ export function AssistantBulle() {
     setSaisie('');
     setEnCours(true);
     incrementerUsage();
+    const dossierQuestion = actifId;
     try {
       const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined;
       const res = await fetch('/api/assistant', {
@@ -92,6 +103,8 @@ export function AssistantBulle() {
         body: JSON.stringify({ question: q, contexte, historique: messages }),
       });
       const j = await res.json();
+      // Réponse arrivée après un changement de dossier : on l'ignore (elle concerne l'autre dossier).
+      if (dossierRef.current !== dossierQuestion) return;
       if (res.ok) setMessages([...nouveaux, { role: 'assistant', content: j.reponse }]);
       else setErreur(j.error || 'Assistant indisponible pour le moment.');
     } catch {
