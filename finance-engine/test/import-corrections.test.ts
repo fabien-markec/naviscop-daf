@@ -154,3 +154,26 @@ test('#5 — variation de stocks (603x) et remises obtenues (609x) en achats de 
   assert.equal(r.pnl[11].achatsMarchandisesMp, 118000); // 150 000 − 30 000 − 2 000
   assert.equal(r.pnl[11].autresAchatsChargesExternes, 0);
 });
+
+test('#10 — top clients : un avoir (411 au crédit) est rattaché au client et déduit de son CA', () => {
+  const fec = [ENTETE_FEC,
+    LF('VT', '1', '20250110', '411000', '1200,00', '0,00', { aux: 'C1', auxLib: 'Client A' }),
+    LF('VT', '1', '20250110', '706000', '0,00', '1000,00'), LF('VT', '1', '20250110', '445710', '0,00', '200,00'),
+    // Avoir de 500 HT au client A
+    LF('VT', '2', '20250120', '411000', '0,00', '600,00', { aux: 'C1', auxLib: 'Client A' }),
+    LF('VT', '2', '20250120', '706000', '500,00', '0,00'), LF('VT', '2', '20250120', '445710', '100,00', '0,00'),
+    LF('VT', '3', '20250125', '411000', '720,00', '0,00', { aux: 'C2', auxLib: 'Client B' }),
+    LF('VT', '3', '20250125', '706000', '0,00', '600,00'), LF('VT', '3', '20250125', '445710', '0,00', '120,00'),
+    // Encaissement : 411 au crédit sans ligne de CA, n'ajoute ni ne retire rien.
+    LF('BQ', '4', '20250130', '512000', '720,00', '0,00'),
+    LF('BQ', '4', '20250130', '411000', '0,00', '720,00', { aux: 'C2', auxLib: 'Client B' }),
+  ].join('\n');
+  const r = construireEntreesDepuisFec(parseFec(fec));
+  assert.equal(r.pnl[0].caHt, 1100);
+  assert.deepEqual(r.detail.clients, [
+    { id: 'C2', nom: 'Client B', caHt: 600 },
+    { id: 'C1', nom: 'Client A', caHt: 500 },
+  ]);
+  const somme = r.detail.clients.reduce((t, c) => t + c.caHt, 0);
+  assert.equal(somme, r.pnl[0].caHt, 'la somme des clients égale le CA');
+});

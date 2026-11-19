@@ -32,12 +32,13 @@ export interface EntreesDepuisFec {
 /**
  * Détail par compte (charges) et par client (CA), non porté par les 12 lignes agrégées.
  * - Charges : cumul par numéro de compte de classe 6 (fixe si hors coûts directs 601/602/607).
- * - Clients : CA HT attribué en regroupant chaque écriture (ligne 411 débitrice = facture, ligne 70 = CA).
+ * - Clients : CA HT attribué en regroupant chaque écriture (ligne 411 = client, ligne 70 = CA). Le client
+ *   est lu sur toute ligne 411 (débit = facture, crédit = avoir) : un avoir vient en déduction du CA.
  */
 function construireDetail(ecritures: EcritureFec[], ouverture: Set<EcritureFec>): DetailFinancier {
   const r = (n: number) => Math.round(n * 100) / 100;
   const chargesMap = new Map<string, PosteCharge>();
-  const parEcriture = new Map<string, { clientId?: string; clientNom?: string; caHt: number }>();
+  const parEcriture = new Map<string, { clientId?: string; clientNom?: string; poidsClient: number; caHt: number }>();
 
   for (const e of ecritures) {
     if (ligneRejetee(e) || ouverture.has(e)) continue;
@@ -78,12 +79,17 @@ function construireDetail(ecritures: EcritureFec[], ouverture: Set<EcritureFec>)
     const cle = `${e.journalCode}|${e.ecritureNum}`;
     let slot = parEcriture.get(cle);
     if (!slot) {
-      slot = { caHt: 0 };
+      slot = { poidsClient: -1, caHt: 0 };
       parEcriture.set(cle, slot);
     }
-    if (estCompteClient(e.compteNum) && e.debit > 0) {
-      slot.clientId = e.compAuxNum || e.compteNum;
-      slot.clientNom = e.compAuxLib || e.compAuxNum || e.compteLib || 'Client';
+    // Client : ligne 411 au débit (facture) comme au crédit (avoir) ; la plus forte l'emporte.
+    if (estCompteClient(e.compteNum)) {
+      const poids = Math.abs(e.debit - e.credit);
+      if (poids > slot.poidsClient) {
+        slot.poidsClient = poids;
+        slot.clientId = e.compAuxNum || e.compteNum;
+        slot.clientNom = e.compAuxLib || e.compAuxNum || e.compteLib || 'Client';
+      }
     }
     if (cat === 'caHt' || cat === 'autresProduits') slot.caHt += e.credit - e.debit;
   }
