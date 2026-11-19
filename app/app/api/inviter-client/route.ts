@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 
 // Route serveur : crée le compte d'un client et le rattache à un dossier.
@@ -9,6 +9,19 @@ export const dynamic = 'force-dynamic';
 
 const URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+/** Cherche un compte par email sur toutes les pages de l'annuaire (listUsers est paginé). */
+async function trouverUtilisateurParEmail(admin: SupabaseClient, email: string): Promise<string | undefined> {
+  const perPage = 1000;
+  for (let page = 1; page <= 1000; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    const trouve = data.users.find((u) => u.email?.toLowerCase() === email);
+    if (trouve) return trouve.id;
+    if (data.users.length < perPage) return undefined;
+  }
+  return undefined;
+}
 
 export async function POST(req: Request) {
   if (!URL || !SERVICE) {
@@ -49,31 +62,37 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Accès refusé à ce dossier.' }, { status: 403 });
   }
 
-  // 4. Créer le compte client (ou le retrouver s'il existe déjà).
+  // 4. Créer le compte client, ou retrouver le compte existant SANS toucher à son mot de passe.
   let clientId: string | undefined;
-  const { data: created, error: createErr } = await admin.auth.admin.createUser({
-    email,
-    password: motDePasse,
-    email_confirm: true,
-  });
-  if (created?.user) {
-    clientId = created.user.id;
-  } else if (createErr) {
-    // déjà existant : le retrouver par email
-    const { data: liste } = await admin.auth.admin.listUsers();
-    clientId = liste?.users.find((u) => u.email?.toLowerCase() === email)?.id;
-    if (!clientId) {
-      return NextResponse.json({ error: createErr.message }, { status: 400 });
+  try {
+    clientId = await trouverUtilisateurParEmail(admin, email);
+  } catch {
+    return NextResponse.json({ error: 'Vérification du compte impossible. Réessayez.' }, { status: 502 });
+  }
+  let nouveau = false;
+  if (!clientId) {
+    const { data: created, error: createErr } = await admin.auth.admin.createUser({
+      email,
+      password: motDePasse,
+      email_confirm: true,
+    });
+    if (createErr || !created?.user) {
+      return NextResponse.json({ error: createErr?.message ?? 'Création du compte impossible.' }, { status: 400 });
     }
+    clientId = created.user.id;
+    nouveau = true;
   }
 
-  // 5. Rattacher au dossier en tant que client.
+  // 5. Rattacher au dossier en tant que client, sans jamais modifier un rôle existant (un DAF reste DAF).
   const { error: memErr } = await admin
     .from('dossier_membres')
-    .upsert({ dossier_id: dossierId, user_id: clientId, role: 'client' }, { onConflict: 'dossier_id,user_id' });
+    .upsert(
+      { dossier_id: dossierId, user_id: clientId, role: 'client' },
+      { onConflict: 'dossier_id,user_id', ignoreDuplicates: true },
+    );
   if (memErr) {
     return NextResponse.json({ error: memErr.message }, { status: 400 });
   }
 
-  return NextResponse.json({ ok: true, nouveau: Boolean(created?.user) });
+  return NextResponse.json({ ok: true, nouveau });
 }

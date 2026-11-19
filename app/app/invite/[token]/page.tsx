@@ -23,6 +23,8 @@ export default function InvitePage() {
   const [voir, setVoir] = useState(false);
   const [erreur, setErreur] = useState('');
   const [enCours, setEnCours] = useState(false);
+  // Un compte existe déjà pour cet email : on demande son mot de passe habituel (jamais changé ici).
+  const [compteExistant, setCompteExistant] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -45,11 +47,11 @@ export default function InvitePage() {
   const activer = async (e: React.FormEvent) => {
     e.preventDefault();
     setErreur('');
-    if (mdp.length < 8) {
-      setErreur('Choisissez un mot de passe d’au moins 8 caractères.');
+    if (compteExistant ? !mdp : mdp.length < 8) {
+      setErreur(compteExistant ? 'Saisissez le mot de passe de votre compte.' : 'Choisissez un mot de passe d’au moins 8 caractères.');
       return;
     }
-    if (mdp !== mdp2) {
+    if (!compteExistant && mdp !== mdp2) {
       setErreur('Les deux mots de passe ne correspondent pas.');
       return;
     }
@@ -62,6 +64,11 @@ export default function InvitePage() {
       });
       const j = await res.json();
       if (!res.ok) {
+        if (j.compteExistant) {
+          setCompteExistant(true);
+          setMdp('');
+          setMdp2('');
+        }
         setErreur(j.error || 'Activation impossible.');
         setEnCours(false);
         return;
@@ -107,7 +114,7 @@ export default function InvitePage() {
                 Se connecter
               </a>
             </div>
-            <p className="mt-4 text-xs text-slate-600">Vous n’avez pas encore de compte ou mot de passe oublié ? Demandez un nouveau lien d’accès à votre interlocuteur.</p>
+            <p className="mt-4 text-xs text-slate-600">Vous n’avez pas encore de compte ? Demandez un nouveau lien d’accès à votre interlocuteur.</p>
           </>
         )}
 
@@ -120,7 +127,11 @@ export default function InvitePage() {
               </span>
             </div>
             <h1 className="mb-1 text-xl font-semibold text-navy">Activez votre accès</h1>
-            <p className="mb-5 text-sm text-slate-700">Choisissez votre mot de passe pour accéder à votre pilotage.</p>
+            <p className="mb-5 text-sm text-slate-700">
+              {compteExistant
+                ? 'Vous avez déjà un compte : saisissez votre mot de passe habituel pour ajouter ce dossier à votre accès.'
+                : 'Choisissez votre mot de passe pour accéder à votre pilotage.'}
+            </p>
             <form onSubmit={activer} className="space-y-3">
               <input
                 type="email"
@@ -128,13 +139,16 @@ export default function InvitePage() {
                 placeholder="Votre email"
                 className={champ}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setCompteExistant(false);
+                }}
               />
               <div className="relative">
                 <input
                   type={voir ? 'text' : 'password'}
                   required
-                  placeholder="Mot de passe (8 caractères min.)"
+                  placeholder={compteExistant ? 'Mot de passe de votre compte' : 'Mot de passe (8 caractères min.)'}
                   className={`${champ} pr-11`}
                   value={mdp}
                   onChange={(e) => setMdp(e.target.value)}
@@ -148,21 +162,23 @@ export default function InvitePage() {
                   {voir ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              <input
-                type={voir ? 'text' : 'password'}
-                required
-                placeholder="Confirmez le mot de passe"
-                className={champ}
-                value={mdp2}
-                onChange={(e) => setMdp2(e.target.value)}
-              />
+              {!compteExistant && (
+                <input
+                  type={voir ? 'text' : 'password'}
+                  required
+                  placeholder="Confirmez le mot de passe"
+                  className={champ}
+                  value={mdp2}
+                  onChange={(e) => setMdp2(e.target.value)}
+                />
+              )}
               {erreur && <p className="text-sm text-rose-600">{erreur}</p>}
               <button
                 type="submit"
                 disabled={enCours}
                 className="w-full rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-soft disabled:opacity-60"
               >
-                {enCours ? 'Activation…' : 'Activer et accéder'}
+                {enCours ? 'Activation…' : compteExistant ? 'Ajouter ce dossier et accéder' : 'Activer et accéder'}
               </button>
             </form>
           </>
