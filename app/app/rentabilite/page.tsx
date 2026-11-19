@@ -12,6 +12,7 @@ import {
   devinerTva,
   TAUX_TVA,
   montantSaisieMois,
+  saisieIgnoreeParCloture,
   planAmortissement,
   echeancierEmprunt,
   investissementValide,
@@ -64,23 +65,71 @@ interface LigneSIG {
 }
 
 /**
+ * Lit un montant saisi ou importé, à la française ou à l'anglaise : « 1 234,56 », « 1.234,56 »,
+ * « 1234.56 », « 1,234.56 », « 12 500 € ». Le dernier séparateur (virgule ou point) est la
+ * décimale quand les deux sont présents ; un point seul suivi de 3 chiffres (« 12.500 ») est un
+ * séparateur de milliers. NaN si illisible.
+ */
+function lireMontant(brut: string): number {
+  let t = brut.replace(/[\s\u00a0\u202f€]/g, '').replace(/[−–]/g, '-');
+  if (t === '') return NaN;
+  const virgule = t.lastIndexOf(',');
+  const point = t.lastIndexOf('.');
+  if (virgule >= 0 && point >= 0) {
+    t = virgule > point ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  } else if (virgule >= 0) {
+    t = t.split(',').length > 2 ? t.replace(/,/g, '') : t.replace(',', '.');
+  } else if (point >= 0 && (t.split('.').length > 2 || /^-?[1-9]\d{0,2}\.\d{3}$/.test(t))) {
+    t = t.replace(/\./g, '');
+  }
+  return Number(t);
+}
+
+/** Découpe une ligne CSV sur UN séparateur, en respectant les champs entre guillemets. */
+function decouperCsv(ligne: string, sep: string): string[] {
+  const cols: string[] = [];
+  let courant = '';
+  let entreGuillemets = false;
+  for (const c of ligne) {
+    if (c === '"') entreGuillemets = !entreGuillemets;
+    else if (c === sep && !entreGuillemets) {
+      cols.push(courant.trim());
+      courant = '';
+    } else courant += c;
+  }
+  cols.push(courant.trim());
+  return cols;
+}
+
+/**
  * Montant modifiable en place dans le tableau : s'affiche comme du texte, devient un champ
  * au clic ou à la tabulation. Entrée ou sortie du champ valide, Échap annule.
  */
 function CelluleSaisie({ valeur, onValider, titre, children }: { valeur: number; onValider: (v: number) => void; titre: string; children: React.ReactNode }) {
   const [texte, setTexte] = useState<string | null>(null);
+  const [illisible, setIllisible] = useState(false);
   const annule = useRef(false);
   const ouvrir = () => {
     annule.current = false;
+    setIllisible(false);
     setTexte(String(Math.round(valeur * 100) / 100).replace('.', ','));
   };
   const valider = () => {
     if (texte === null) return;
+    if (annule.current) {
+      setTexte(null);
+      setIllisible(false);
+      return;
+    }
+    const v = texte.trim() === '' ? 0 : lireMontant(texte);
+    // Montant illisible : le champ reste ouvert, encadré en rouge, au lieu d'ignorer la saisie sans rien dire.
+    if (!Number.isFinite(v)) {
+      setIllisible(true);
+      return;
+    }
     setTexte(null);
-    if (annule.current) return;
-    const brut = texte.replace(/[\s  €]/g, '').replace(',', '.').replace('−', '-');
-    const v = brut === '' ? 0 : Number(brut);
-    if (Number.isFinite(v)) onValider(v);
+    setIllisible(false);
+    onValider(v);
   };
   if (texte === null)
     return (
@@ -107,7 +156,12 @@ function CelluleSaisie({ valeur, onValider, titre, children }: { valeur: number;
         size={1}
         inputMode="decimal"
         value={texte}
-        onChange={(e) => setTexte(e.target.value)}
+        aria-invalid={illisible}
+        title={illisible ? 'Montant illisible : tapez par exemple 1234,56 (Échap pour annuler)' : undefined}
+        onChange={(e) => {
+          setTexte(e.target.value);
+          setIllisible(false);
+        }}
         onFocus={(e) => e.target.select()}
         onBlur={valider}
         onClick={(e) => e.stopPropagation()}
@@ -118,7 +172,7 @@ function CelluleSaisie({ valeur, onValider, titre, children }: { valeur: number;
             e.currentTarget.blur();
           }
         }}
-        className="absolute -right-1 top-1/2 z-20 w-[4.75rem] -translate-y-1/2 rounded-md bg-white py-0.5 pr-1 text-right tabular-nums text-navy shadow-[0_4px_14px_-6px_rgba(0,4,40,0.35)] outline-none ring-1 ring-brand/60"
+        className={`absolute -right-1 top-1/2 z-20 w-[4.75rem] -translate-y-1/2 rounded-md bg-white py-0.5 pr-1 text-right tabular-nums text-navy shadow-[0_4px_14px_-6px_rgba(0,4,40,0.35)] outline-none ${illisible ? 'ring-2 ring-rose-500' : 'ring-1 ring-brand/60'}`}
       />
     </span>
   );
@@ -335,33 +389,36 @@ export default function RentabilitePage() {
   };
 
   // Import de produits depuis un CSV : colonnes libellé, montant HT, mois facturation (1-12),
-  // mois encaissement (1-12, optionnel), taux TVA (optionnel). Séparateur , ou ;
-  const importerCsv = (f: File | undefined) => {
+  // mois encaissement (1-12, optionnel), taux TVA (optionnel). Le séparateur est détecté sur la
+  // 1re ligne (tabulation, sinon « ; » s'il y en a, sinon « , ») et c'est le seul utilisé : la
+  // virgule décimale de « 1234,56 » n'est plus prise pour un séparateur.
+  const importerCsv = async (f: File | undefined) => {
     if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const txt = String(reader.result ?? '');
-      const lignesCsv = txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      let n = 0;
-      for (const [idx, ligne] of lignesCsv.entries()) {
-        const cols = ligne.split(/[;,\t]/).map((c) => c.trim());
-        // Ignore un éventuel en-tête (première ligne non numérique en 2e colonne).
-        if (idx === 0 && isNaN(Number(cols[1]?.replace(',', '.')))) continue;
-        const lib = cols[0];
-        const mnt = Number((cols[1] ?? '').replace(',', '.'));
-        if (!lib || !mnt || mnt <= 0) continue;
-        const mFact = Math.min(11, Math.max(0, (Number(cols[2]) || 1) - 1));
-        const mEnc = cols[3] ? Math.min(11, Math.max(0, (Number(cols[3]) || 1) - 1)) : mFact;
-        // Taux TVA : tolère « 20 », « 20% », « 20,0 » ; défaut 20 si vide ou illisible.
-        const tParse = Number(String(cols[4] ?? '').replace(/[^0-9.,]/g, '').replace(',', '.'));
-        const t = cols[4] !== undefined && cols[4] !== '' && !isNaN(tParse) ? tParse : 20;
-        ajouterPrevisionnel({ type: 'facture_a_venir', libelle: lib, montantHt: mnt, tauxTva: t, moisIndex: mFact, moisEncaissement: mEnc, statut: 'signee' });
-        n++;
-      }
-      setImportMsg(n > 0 ? `${n} produit(s) importé(s).` : 'Aucune ligne exploitable. Colonnes attendues : libellé, montant, mois.');
-      setTimeout(() => setImportMsg(''), 5000);
-    };
-    reader.readAsText(f, 'utf-8');
+    const octets = await f.arrayBuffer();
+    let txt = new TextDecoder('utf-8').decode(octets);
+    // Export Excel en ANSI : relu en windows-1252 si l'UTF-8 donne des caractères de remplacement.
+    if (txt.includes('\uFFFD')) txt = new TextDecoder('windows-1252').decode(octets);
+    const lignesCsv = txt.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const entete = lignesCsv[0] ?? '';
+    const sep = entete.includes('\t') ? '\t' : entete.includes(';') ? ';' : ',';
+    let n = 0;
+    for (const [idx, ligne] of lignesCsv.entries()) {
+      const cols = decouperCsv(ligne, sep);
+      const mnt = lireMontant(cols[1] ?? '');
+      // Ignore un éventuel en-tête (première ligne non numérique en 2e colonne).
+      if (idx === 0 && !Number.isFinite(mnt)) continue;
+      const lib = cols[0];
+      if (!lib || !Number.isFinite(mnt) || mnt <= 0) continue;
+      const mFact = Math.min(11, Math.max(0, (Number(cols[2]) || 1) - 1));
+      const mEnc = cols[3] ? Math.min(11, Math.max(0, (Number(cols[3]) || 1) - 1)) : mFact;
+      // Taux TVA : tolère « 20 », « 20% », « 5,5 » ; défaut 20 si vide ou illisible.
+      const tParse = lireMontant(String(cols[4] ?? '').replace(/%/g, ''));
+      const t = cols[4] !== undefined && cols[4] !== '' && Number.isFinite(tParse) ? tParse : 20;
+      ajouterPrevisionnel({ type: 'facture_a_venir', libelle: lib, montantHt: mnt, tauxTva: t, moisIndex: mFact, moisEncaissement: mEnc, statut: 'signee' });
+      n++;
+    }
+    setImportMsg(n > 0 ? `${n} produit(s) importé(s).` : 'Aucune ligne exploitable. Colonnes attendues : libellé, montant, mois.');
+    setTimeout(() => setImportMsg(''), 5000);
   };
 
   // Saisies manuelles rattachées à une catégorie de charge (pour le détail sous « Résultat détaillé »).
@@ -571,7 +628,8 @@ export default function RentabilitePage() {
             valeurs: entreesReel.pnl.map((m) => m[cat] ?? 0),
           })}
         {saisies.map((mv) => {
-          const ignoree = mv.moisIndex <= moisClotureIndex;
+          // Une charge fixe démarrée avant la clôture garde ses mois à venir ; seuls les mois clôturés restent à 0.
+          const ignoree = saisieIgnoreeParCloture(mv, moisClotureIndex);
           const nature =
             libre(mv) ? 'mois par mois'
             : mv.type === 'facture_a_venir' ? (mv.statut === 'prevue' ? 'prévu' : 'signé')
@@ -728,7 +786,13 @@ export default function RentabilitePage() {
         {!libre(mv) && selectMois(mv.moisIndex, (m) => majPrevisionnel(mv.id, { moisIndex: m }), mv.estFixe ? 'dès ' : '')}
         <select
           value={mv.categorie ?? 'autresAchatsChargesExternes'}
-          onChange={(e) => majPrevisionnel(mv.id, { categorie: e.target.value as CategorieCharge })}
+          onChange={(e) => {
+            // Nouvelle catégorie : on repropose la TVA devinée (une ligne passée de Salaires à
+            // Charges externes ne doit pas rester à 0 %).
+            const categorie = e.target.value as CategorieCharge;
+            const tauxTva = devinerTva({ libelle: mv.libelle, nature: 'charge', categorie, profil: profilFiscal }).taux;
+            majPrevisionnel(mv.id, { categorie, tauxTva });
+          }}
           className={`${petitSelect} max-w-[11rem]`}
           title="Catégorie du compte de résultat"
         >
