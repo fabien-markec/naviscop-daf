@@ -121,6 +121,7 @@ Le CA projeté atteint 79,1 % de l'objectif (voyant de gestion), mais aucune ale
 **Demande :** dans le détail du résultat, chaque charge fixe a ses **12 cases pré-remplies** (70 €), modifiables directement.
 **Technique :** ajouter un montant par mois (optionnel) à chaque saisie, qui remplace le montant de base sur ce mois. Code : `finance-engine/src/previsionnel.ts:84` et `app/app/rentabilite/page.tsx:236-239`.
 **Idée de Michaël, pour plus tard :** un petit « + » dans le tableau pour ajouter une charge directement dans le plan, plutôt que par le formulaire du bas.
+**Fait (19/11).** En dépliant une catégorie, chaque saisie a sa ligne sur les 12 mois, alignée sur les colonnes du tableau, montant pré-rempli (12 € chaque mois pour une charge fixe, le seul mois concerné pour une ponctuelle). Chaque case se modifie pour ce mois seulement (affichée en bleu) ; revenir au montant de base efface la modification. Résultat et trésorerie suivent (TVA et délai de paiement compris). Les cotisations sociales automatiques et les corrections du tableau sont aussi détaillées mois par mois. **Avant de déployer : appliquer la migration `supabase/migrations/0013_montants_mois.sql`** (nouvelle colonne `montants_mois` sur `previsionnels`).
 
 ### 15. Fusionner « Corriger le compte de résultat mois par mois » dans le tableau [05:10 → 05:52]
 Michaël a masqué cette grille. Il demande si on peut l'intégrer au tableau « Résultat détaillé », ligne par ligne, pour éviter de multiplier les blocs (« il faut voir avec l'IA si ça paraît pertinent »).
