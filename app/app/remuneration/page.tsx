@@ -7,6 +7,13 @@ import { eur, pct } from '@/lib/format';
 import { PageHeader, Section, KpiCard } from '@/components/ui';
 
 export default function RemunerationPage() {
+  const { actifId } = useDossier();
+  // Les champs de simulation sont initialisés depuis le dossier : on les remonte à chaque changement
+  // de dossier, sinon ils gardent les valeurs du dossier précédent.
+  return <ContenuRemuneration key={actifId} />;
+}
+
+function ContenuRemuneration() {
   const { entrees, profilFiscal, moisClotureIndex } = useDossier();
   const [remuSouhaitee, setRemuSouhaitee] = useState(
     entrees.parametrage.objectifRemunerationMensuelle || 3000,

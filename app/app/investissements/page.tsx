@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import {
   MOIS,
@@ -59,6 +59,13 @@ interface Formulaire {
 }
 
 export default function InvestissementsPage() {
+  const { actifId } = useDossier();
+  // Formulaire remis à zéro à chaque changement de dossier (sinon « Enregistrer » viserait un
+  // investissement de l'ancien dossier).
+  return <ContenuInvestissements key={actifId} />;
+}
+
+function ContenuInvestissements() {
   const { previsionnels, exercice, profilFiscal, ajouterPrevisionnel, majPrevisionnel, supprimerPrevisionnel } = useDossier();
   const annee = exercice || new Date().getFullYear();
   const assujetti = profilFiscal?.tva.assujetti !== false;
@@ -90,6 +97,15 @@ export default function InvestissementsPage() {
   const [ouvert, setOuvert] = useState<string | null>(null);
   const [erreur, setErreur] = useState('');
   const maj = (patch: Partial<Formulaire>) => setF((x) => ({ ...x, ...patch }));
+  // L'investissement en cours de modification a été supprimé : on repart d'un formulaire vierge
+  // au lieu de laisser « Enregistrer » mettre à jour un id qui n'existe plus.
+  const editeExiste = !enEdition || investissements.some((mv) => mv.id === enEdition);
+  useEffect(() => {
+    if (editeExiste) return;
+    setEnEdition(null);
+    setF(vierge());
+    setErreur('');
+  }, [editeExiste]);
 
   const montantHt = f.saisiTtc ? Math.round((f.montant / (1 + f.tva / 100)) * 100) / 100 : f.montant;
   const montantTtc = Math.round(montantHt * (1 + f.tva / 100) * 100) / 100;
