@@ -277,8 +277,26 @@ export function appliquerCoutDirigeantIS(entrees: EntreesMoteur, moisClotureInde
  * Même convention que la capacité de rémunération (coût = rémunération × (1 + t)).
  */
 export function tauxCotisationsSurBenefice(profil: ProfilFiscal): number {
+  const direct = profil.chargesSociales.tauxSurBenefice;
+  if (direct !== undefined && direct !== null && direct >= 0) return direct;
   const t = profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
   return t / (1 + t);
+}
+
+/**
+ * Règle le taux de cotisations sur le bénéfice (IR) et aligne le taux TNS sur la rémunération
+ * (t = b / (1 − b)), pour que la capacité de rémunération reste cohérente avec le résultat.
+ */
+export function profilAvecTauxSurBenefice(profil: ProfilFiscal, tauxSurBenefice: number): ProfilFiscal {
+  const b = Math.min(0.9, Math.max(0, tauxSurBenefice));
+  return {
+    ...profil,
+    chargesSociales: {
+      ...profil.chargesSociales,
+      tauxSurBenefice: Math.round(b * 10000) / 10000,
+      tauxTnsSurRemuneration: Math.round((b / (1 - b)) * 10000) / 10000,
+    },
+  };
 }
 
 /**

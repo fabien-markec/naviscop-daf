@@ -15,6 +15,8 @@ import {
   appliquerCoutDirigeantIS,
   saisiesChargesSocialesManuelles,
   montantSaisieMois,
+  tauxCotisationsSurBenefice,
+  profilAvecTauxSurBenefice,
   type MouvementPrevisionnel,
 } from '../src/previsionnel.ts';
 import type { ProfilFiscal } from '../src/profil-fiscal.ts';
@@ -295,4 +297,14 @@ test('alerte — CA prévu de fin d’année sous l’objectif (79 % chez Zoé)'
   const sansObjectif = base(5600);
   sansObjectif.parametrage.objectifCaAnnuel = 0;
   assert.ok(!evaluerAlertes(sansObjectif).some((x) => x.code === 'ca_sous_objectif'));
+});
+
+test('taux de cotisations sur le bénéfice — modifiable, prioritaire, taux TNS aligné', () => {
+  assert.ok(Math.abs(tauxCotisationsSurBenefice(profilIr()) - 0.45 / 1.45) < 1e-9, 'défaut : 45 % de la rémunération nette ≈ 31 %');
+  const p = profilAvecTauxSurBenefice(profilIr(), 0.38);
+  assert.equal(tauxCotisationsSurBenefice(p), 0.38);
+  const t = p.chargesSociales.tauxTnsSurRemuneration!;
+  assert.ok(Math.abs(t / (1 + t) - 0.38) < 1e-3, 'taux TNS cohérent avec 38 % du bénéfice');
+  const avec = appliquerChargesSocialesExploitant(base(5600, 0, p), -1);
+  proche(avec.pnl[0].dontChargesSocialesAuto ?? 0, 5600 * 0.38, 'cotisations = 38 % du bénéfice');
 });

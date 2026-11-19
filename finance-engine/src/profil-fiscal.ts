@@ -30,6 +30,11 @@ export interface ProfilChargesSociales {
   tauxMicroSocial?: number;
   /** Réel (gérant TNS EI/EURL) : taux appliqué à la rémunération de M-1. Défaut 0,45. */
   tauxTnsSurRemuneration?: number;
+  /**
+   * Réel IR : part du bénéfice (avant cotisations, rémunération de l'exploitant réintégrée) qui
+   * part en cotisations, ex. 0,38. Prioritaire ; à défaut, déduite du taux TNS (t / (1 + t)).
+   */
+  tauxSurBenefice?: number;
   /** Réel IR : montants d'échéancier saisis à la main (12 mois). */
   echeancierManuel?: number[];
 }
