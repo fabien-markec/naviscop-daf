@@ -19,14 +19,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Assistant IA non configuré (clé manquante).' }, { status: 503 });
   }
 
-  // Auth : ne pas laisser un anonyme consommer la clé API.
-  if (URL && SERVICE) {
-    const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
-    const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-    const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user) {
-      return NextResponse.json({ error: 'Non authentifié.' }, { status: 401 });
-    }
+  // Auth : ne pas laisser un anonyme consommer la clé API. Sans clé service, impossible de
+  // vérifier l'appelant : on refuse plutôt que d'ouvrir l'assistant à tout internet.
+  if (!URL || !SERVICE) {
+    return NextResponse.json({ error: 'Assistant IA indisponible : authentification serveur non configurée.' }, { status: 503 });
+  }
+  const admin = createClient(URL, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) return NextResponse.json({ error: 'Non authentifié.' }, { status: 401 });
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) {
+    return NextResponse.json({ error: 'Non authentifié.' }, { status: 401 });
   }
 
   let body: { question?: string; contexte?: string; historique?: Tour[] };
