@@ -42,7 +42,7 @@ function ChampNombre({
 }
 
 export default function ParametresPage() {
-  const { entrees, majParametrage, majProfilFiscal, profilFiscal, majCreances, tableauDeBord, reinitialiser, connecte, exercice } = useDossier();
+  const { entrees, majParametrage, majProfilFiscal, profilFiscal, majCreances, tableauDeBord, reinitialiser, connecte, exercice, actifId } = useDossier();
   const p = entrees.parametrage;
   const [profilEnregistre, setProfilEnregistre] = useState(false);
 
@@ -60,7 +60,10 @@ export default function ParametresPage() {
               Statut juridique, régime fiscal et paramètres URSSAF / impôt / TVA. Quand un profil est renseigné, la TVA,
               l’URSSAF et l’impôt sont calculés automatiquement à partir du chiffre d’affaires et des charges.
             </p>
+            {/* Le formulaire lit le profil au montage : on le remonte quand le dossier (ou son profil)
+                change, sinon il garde les valeurs par défaut ou celles du dossier précédent. */}
             <FormulaireProfil
+              key={`${actifId}-${JSON.stringify(profilFiscal ?? null)}`}
               montrerIdentite={false}
               profilInitial={profilFiscal ?? profilFiscalParDefaut()}
               labelSubmit={profilEnregistre ? 'Profil enregistré ✓' : 'Enregistrer le profil fiscal'}

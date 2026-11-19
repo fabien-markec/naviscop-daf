@@ -28,7 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <main className="flex-1 overflow-x-hidden px-4 pb-10 pt-20 sm:px-6 lg:px-10 lg:py-8">
         <div className="rise mx-auto max-w-6xl">
-          {imposerChoix ? <ChoixDossier /> : imposerDateBilan ? <ModuleDateBilan /> : children}
+          {imposerChoix ? <ChoixDossier /> : imposerDateBilan ? <ModuleDateBilan key={actifId} /> : children}
         </div>
       </main>
       {!bloque && <AssistantBulle />}
