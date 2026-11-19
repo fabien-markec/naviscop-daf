@@ -191,6 +191,11 @@ export function fusionnerPrevisionnels(
         // Dotation aux amortissements : charge du résultat sans sortie d'argent (l'achat du bien se
         // saisit à part, en investissement ou en mouvement bancaire).
         const sansTresorerie = catSaisie === 'amortissements';
+        // Entreprise individuelle à l'IR (réel ou micro) : la rémunération de l'exploitant est un
+        // prélèvement, pas une charge déductible. Elle sort de la trésorerie, pas du résultat
+        // (décision de Fabien du 19/11). À l'IS, c'est un salaire : charge du résultat.
+        const regime = base.profilFiscal?.regimeFiscal;
+        const horsResultat = estRemuneration && (regime === 'REEL_IR' || regime === 'MICRO');
         const compteCommeFixe = !!mv.estFixe && !estRemuneration;
         if (compteCommeFixe && !sansTresorerie) {
           chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: assujetti ? mv.montantHt : mv.montantHt * coef, origine: 'saisie' });
@@ -201,7 +206,7 @@ export function fusionnerPrevisionnels(
           if (m <= moisClotureIndex) continue;
           const montant = montantSaisieMois(mv, m);
           if (montant === 0) continue;
-          pnl[m][cat] += coutResultat(montant);
+          if (!horsResultat) pnl[m][cat] += coutResultat(montant);
           if (cat === 'achatsMarchandisesMp' || cat === 'autresAchatsChargesExternes') {
             pnl[m].dontAchatsSaisis = (pnl[m].dontAchatsSaisis ?? 0) + coutResultat(montant);
           }
@@ -209,7 +214,7 @@ export function fusionnerPrevisionnels(
             pnl[m].dontTvaDeductibleSaisie = (pnl[m].dontTvaDeductibleSaisie ?? 0) + (montant * mv.tauxTva) / 100;
           }
           if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + coutResultat(montant);
-          if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
+          if (estRemuneration && !horsResultat) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
           if (!sansTresorerie && p >= 0 && p <= 11) {
             cash[p].decaissements += montant * coef;

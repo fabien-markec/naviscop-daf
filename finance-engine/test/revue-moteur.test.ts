@@ -156,3 +156,13 @@ test('plan détaillé — à l’IS, la rémunération objectif a sa ligne et le
   assert.deepEqual(somme, d.decaissements.total);
   assert.ok(d.decaissements.groupes.some((g) => g.libelle === 'Rémunération du dirigeant'));
 });
+
+test('IR et micro — la rémunération de l’exploitant sort de la trésorerie, pas du résultat', () => {
+  const remu: MouvementPrevisionnel = { id: 'r', type: 'charge_prevue', libelle: 'Prélèvement', montantHt: 2500, tauxTva: 0, moisIndex: 0, estFixe: true, categorie: 'remunerationDirigeant' };
+  const ir = fusionnerPrevisionnels(entrees(5000, 0, profilIr(Array(12).fill(0))), [remu]);
+  assert.equal(ir.pnl[0].salairesEtCharges, 0, 'pas une charge à l’IR');
+  assert.equal(ir.cash[0].decaissements, 2500, 'mais bien un décaissement');
+  assert.equal(ir.cash[0].dontRemunerationDirigeant, 2500);
+  const is = fusionnerPrevisionnels(entrees(5000, 0, profilIs()), [remu]);
+  assert.equal(is.pnl[0].salairesEtCharges, 2500, 'à l’IS, c’est un salaire');
+});

@@ -54,12 +54,15 @@ function categorieDeCompte(compte: string): keyof LignePnlMensuelle | null {
  * `dont` : sous-ligne d'information d'une charge (ex. cotisations comprises dans les salaires).
  */
 type KindSIG = 'produit' | 'charge' | 'solde' | 'cumul' | 'dont';
+/** Catégorie d'une ligne du tableau : un poste du compte de résultat, ou les prélèvements de
+ *  l'exploitant (IR et micro), qui sortent de la trésorerie mais pas du résultat. */
+type CatTableau = keyof LignePnlMensuelle | 'prelevements';
 interface LigneSIG {
   key: string;
   label: string;
   kind: KindSIG;
   /** Champ du compte de résultat : modifiable dans le tableau (CA, charges), détaillable pour les charges. */
-  cat?: keyof LignePnlMensuelle;
+  cat?: CatTableau;
   val: (i: number) => number;
   fort?: boolean;
 }
@@ -284,7 +287,7 @@ export default function RentabilitePage() {
   // Les investissements se gèrent sur leur page ; les mouvements bancaires dans Trésorerie.
   const previsionnelsResultat = previsionnels.filter((mv) => mv.type !== 'mouvement_bancaire' && mv.type !== 'investissement');
 
-  const [catOuverte, setCatOuverte] = useState<keyof LignePnlMensuelle | null>(null);
+  const [catOuverte, setCatOuverte] = useState<CatTableau | null>(null);
   // Saisies manuelles : menus déroulants repliés par défaut (document de Michaël, 19/11).
   const [produitsOuverts, setProduitsOuverts] = useState(false);
   const [chargesOuvertes, setChargesOuvertes] = useState(false);
@@ -320,6 +323,15 @@ export default function RentabilitePage() {
   }, [pnlMensuel, rm]);
   const cumul = cumuls.resultat;
 
+  // Entreprise individuelle à l'IR ou en micro : la rémunération de l'exploitant est un prélèvement.
+  const prelevementsHorsResultat = profilFiscal?.regimeFiscal === 'REEL_IR' || profilFiscal?.regimeFiscal === 'MICRO';
+  const prelevementsMois = Array.from({ length: 12 }, (_, i) =>
+    i <= moisClotureIndex
+      ? 0
+      : previsionnels
+          .filter((mv) => mv.type === 'charge_prevue' && mv.categorie === 'remunerationDirigeant')
+          .reduce((acc, mv) => acc + montantSaisieMois(mv, i), 0),
+  );
   const lignes: LigneSIG[] = [
     { key: 'ca', label: "Chiffre d'affaires HT", kind: 'produit', cat: 'caHt', val: (i) => pnlMensuel[i].caHt },
     { key: 'caCumul', label: 'CA cumulé', kind: 'cumul', val: (i) => cumuls.ca[i] },
@@ -340,6 +352,10 @@ export default function RentabilitePage() {
     { key: 'amort', label: 'Dotations aux amortissements', kind: 'charge', cat: 'amortissements', val: (i) => pnlMensuel[i].amortissements },
     { key: 'resultat', label: 'Résultat net', kind: 'solde', fort: true, val: (i) => rm[i].resultatNet },
     { key: 'cumul', label: 'Résultat cumulé', kind: 'cumul', val: (i) => cumul[i] },
+    // IR et micro : la rémunération de l'exploitant est un prélèvement, hors résultat (trésorerie seulement).
+    ...(prelevementsHorsResultat
+      ? [{ key: 'prelevements', label: 'Prélèvements de l’exploitant (hors résultat)', kind: 'charge' as const, cat: 'prelevements' as const, val: (i: number) => prelevementsMois[i] }]
+      : []),
   ];
 
   /** Total d'une ligne de janvier à la fin du mois `n` (une ligne cumulée se lit telle quelle). */
@@ -352,20 +368,20 @@ export default function RentabilitePage() {
   // correction du réalisé du mois (même effet que l'ancienne grille « Corriger le compte de
   // résultat »). Les saisies, l'URSSAF automatique et la trésorerie restent inchangées.
   const saisirMontant = (l: LigneSIG, i: number, nouveau: number) => {
-    if (!l.cat) return;
+    if (!l.cat || l.cat === 'prelevements') return;
     const ecart = nouveau - l.val(i);
     if (Math.abs(ecart) < 0.005) return;
     const reel = entreesReel.pnl[i][l.cat] ?? 0;
     majReelMois(i, { [l.cat]: Math.round((reel + ecart) * 100) / 100 });
   };
   /** Corrections saisies dans le tableau pour une catégorie (réalisé), quand aucun import ne les détaille. */
-  const correctionsTableau = (cat: keyof LignePnlMensuelle) =>
-    postesCategorie(cat).length > 0
+  const correctionsTableau = (cat: CatTableau) =>
+    cat === 'prelevements' || postesCategorie(cat).length > 0
       ? []
       : entreesReel.pnl.map((m, i) => ({ mois: i, montant: m[cat] ?? 0 })).filter((c) => Math.abs(c.montant) >= 0.005);
 
   const chartData = pnl.parMois.map((m, i) => ({ mois: MOIS_COURT[i], resultat: m.resultatNet, cumule: pnl.resultatCumule[i] }));
-  const postesCategorie = (cat: keyof LignePnlMensuelle) => postes.filter((p) => categorieDeCompte(p.compte) === cat);
+  const postesCategorie = (cat: CatTableau) => postes.filter((p) => categorieDeCompte(p.compte) === cat);
 
   const champ = 'rounded-xl border border-navy/10 bg-white/60 px-3 py-2 text-sm text-navy outline-none focus:border-brand/50';
   // TVA proposée d'après le libellé, la catégorie et l'assujettissement du dossier ; le taux choisi
@@ -426,11 +442,14 @@ export default function RentabilitePage() {
   // ponctuelles, puis lignes libres mois par mois ; chacune dans l'ordre de création (la plus
   // récente en bas, juste au-dessus du « + »).
   const libre = (mv: MouvementPrevisionnel) => mv.montantHt === 0;
-  const saisiesCategorie = (cat: keyof LignePnlMensuelle) => {
+  const saisiesCategorie = (cat: CatTableau) => {
+    const estPrelevement = (mv: MouvementPrevisionnel) => prelevementsHorsResultat && mv.type === 'charge_prevue' && mv.categorie === 'remunerationDirigeant';
     const liste = previsionnels.filter((mv) =>
       cat === 'caHt'
         ? mv.type === 'facture_a_venir'
-        : mv.type === 'charge_prevue' && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat,
+        : cat === 'prelevements'
+          ? estPrelevement(mv)
+          : mv.type === 'charge_prevue' && !estPrelevement(mv) && categoriePnl(mv.categorie ?? 'autresAchatsChargesExternes') === cat,
     );
     const groupe = (mv: MouvementPrevisionnel) => (libre(mv) ? 2 : mv.estFixe ? 0 : 1);
     return liste
@@ -439,20 +458,20 @@ export default function RentabilitePage() {
       .map((x) => x.mv);
   };
   /** « + » : nouvelle ligne libre (libellé à saisir, montants mois par mois) dans la catégorie. */
-  const ajouterLigneLibre = (cat: keyof LignePnlMensuelle) => {
+  const ajouterLigneLibre = (cat: CatTableau) => {
     const depart = Math.min(11, Math.max(0, moisClotureIndex + 1));
     const montantsMois: (number | null)[] = Array(12).fill(null);
     if (cat === 'caHt') {
       ajouterPrevisionnel({ type: 'facture_a_venir', libelle: '', montantHt: 0, tauxTva: devinerTva({ libelle: '', nature: 'produit', profil: profilFiscal }).taux, moisIndex: depart, moisEncaissement: depart, statut: 'signee', montantsMois });
       return;
     }
-    const c = CATEGORIE_DE_LIGNE[cat];
+    const c = cat === 'prelevements' ? 'remunerationDirigeant' : CATEGORIE_DE_LIGNE[cat];
     if (!c) return;
     ajouterPrevisionnel({ type: 'charge_prevue', libelle: '', montantHt: 0, tauxTva: devinerTva({ libelle: '', nature: 'charge', categorie: c, profil: profilFiscal }).taux, moisIndex: depart, categorie: c, estFixe: false, montantsMois });
   };
   // Charges sociales reprises automatiquement du paramétrage (échéancier ou taux URSSAF).
   const chargesSocialesAuto = entrees.pnl.reduce((acc, m) => acc + (m.dontChargesSocialesAuto ?? 0), 0);
-  const ligneAuto = (cat: keyof LignePnlMensuelle) => cat === 'salairesEtCharges' && chargesSocialesAuto !== 0;
+  const ligneAuto = (cat: CatTableau) => cat === 'salairesEtCharges' && chargesSocialesAuto !== 0;
   // D'où viennent ces cotisations (affiché dans le détail de « Salaires et charges »).
   const sourceCotisations =
     profilFiscal?.regimeFiscal === 'REEL_IR'
@@ -539,7 +558,7 @@ export default function RentabilitePage() {
       <td className="py-1 pl-3 pr-1 text-right text-slate-500">{nombre(somme(o.valeurs))}</td>
     </tr>
   );
-  const detailCategorie = (cat: keyof LignePnlMensuelle) => {
+  const detailCategorie = (cat: CatTableau) => {
     const corrections = correctionsTableau(cat);
     const saisies = saisiesCategorie(cat);
     const postesC = postesCategorie(cat);
@@ -563,10 +582,10 @@ export default function RentabilitePage() {
             onClick={() => ajouterLigneLibre(cat)}
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-brand hover:bg-brand/10"
           >
-            <Plus className="h-3.5 w-3.5" /> {cat === 'caHt' ? 'Ajouter un produit' : cat === 'amortissements' ? 'Ajouter une dotation' : 'Ajouter une charge'}
+            <Plus className="h-3.5 w-3.5" /> {cat === 'caHt' ? 'Ajouter un produit' : cat === 'amortissements' ? 'Ajouter une dotation' : cat === 'prelevements' ? 'Ajouter un prélèvement' : 'Ajouter une charge'}
           </button>
           <span className="ml-2 text-[10.5px] text-slate-400">
-            libellé libre, puis montants mois par mois{cat === 'amortissements' ? ' · sans effet sur la trésorerie' : ''}
+            libellé libre, puis montants mois par mois{cat === 'amortissements' ? ' · sans effet sur la trésorerie' : cat === 'prelevements' ? ' · sort de la trésorerie, pas du résultat' : ''}
           </span>
           {(cat === 'amortissements' || cat === 'chargesFinancieres') && (
             <Link href="/investissements" className="ml-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-brand hover:bg-brand/10">
@@ -625,7 +644,7 @@ export default function RentabilitePage() {
             cle: 'corrections',
             libelle: cat === 'caHt' ? 'Réalisé (import ou corrections du tableau)' : 'Corrections saisies dans le tableau',
             sousTitre: 'modifiables sur la ligne du dessus',
-            valeurs: entreesReel.pnl.map((m) => m[cat] ?? 0),
+            valeurs: entreesReel.pnl.map((m) => (cat === 'prelevements' ? 0 : (m[cat] ?? 0))),
           })}
         {saisies.map((mv) => {
           // Une charge fixe démarrée avant la clôture garde ses mois à venir ; seuls les mois clôturés restent à 0.
@@ -938,7 +957,7 @@ export default function RentabilitePage() {
                 const suiviDUnCumul = suivante?.kind === 'cumul' || (suivante?.kind === 'dont' && !masquee(suivante));
                 const derniere = idx === lignes.length - 1;
                 // Un seul trait, au-dessus des sous-totaux (marge, EBE, résultat) : lecture « relevé », pas grille.
-                const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : '';
+                const trait = l.fort ? (l.key === 'resultat' ? 'border-t-2 border-navy/15' : 'border-t border-navy/10') : l.key === 'prelevements' ? 'border-t border-dashed border-navy/15' : '';
                 const vertical = estCumul ? 'pb-2.5 pt-0' : l.fort ? `pt-2.5 ${suiviDUnCumul ? 'pb-0.5' : 'pb-2.5'}` : suiviDUnCumul ? 'pb-0 pt-1.5' : 'py-1.5'; // lignes saisissables : la cellule a déjà sa marge
                 const couleur = (v: number) =>
                   v < 0 ? 'text-rose-600' : estCumul ? 'text-slate-400' : l.fort ? 'text-navy' : l.kind === 'charge' ? 'text-slate-600' : 'text-slate-800';
@@ -951,12 +970,12 @@ export default function RentabilitePage() {
                   );
                 const tailleCumul = estCumul ? 'text-[11px]' : '';
                 // CA et charges se saisissent directement ; les soldes et cumuls se calculent.
-                const editable = !!l.cat && (l.kind === 'produit' || l.kind === 'charge');
+                const editable = !!l.cat && l.cat !== 'prelevements' && (l.kind === 'produit' || l.kind === 'charge');
                 return (
                   <Fragment key={l.key}>
                     <tr className="group">
                       <td
-                        onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as keyof LignePnlMensuelle)) : undefined}
+                        onClick={cliquable ? () => setCatOuverte(ouvert ? null : (l.cat as CatTableau)) : undefined}
                         className={`${trait} ${vertical} ${cliquable ? 'cursor-pointer' : ''} whitespace-nowrap pr-4 text-left max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-white ${
                           estCumul ? 'pl-5 text-[11px] text-slate-400' : l.fort ? 'pl-1 font-semibold text-navy' : l.kind === 'charge' ? 'pl-1 text-slate-600 group-hover:text-navy' : 'pl-1 font-medium text-slate-800'
                         }`}
@@ -1000,7 +1019,7 @@ export default function RentabilitePage() {
                         {montant(totalLigne(l))}
                       </td>
                     </tr>
-                    {detailIci && detailCategorie(lp.cat as keyof LignePnlMensuelle)}
+                    {detailIci && detailCategorie(lp.cat as CatTableau)}
                   </Fragment>
                 );
               })}
