@@ -247,3 +247,26 @@ test('charge saisie — ponctuelle : un montant ajouté sur un autre mois s’aj
   assert.equal(e.pnl[7].autresAchatsChargesExternes, 50);
   assert.equal(e.pnl[6].autresAchatsChargesExternes, 0);
 });
+
+test('produit saisi mois par mois — CA et encaissement de chaque mois, même délai d’encaissement', () => {
+  const montantsMois: (number | null)[] = Array(12).fill(null);
+  montantsMois[2] = 1000;
+  montantsMois[3] = 1500;
+  const e = fusionnerPrevisionnels(base(0), [
+    { id: 'p', type: 'facture_a_venir', libelle: 'Séances de groupe', montantHt: 0, tauxTva: 20, moisIndex: 0, moisEncaissement: 1, montantsMois },
+  ]);
+  assert.equal(e.pnl[2].caHt, 1000);
+  assert.equal(e.pnl[3].caHt, 1500);
+  assert.equal(e.pnl[0].caHt, 0);
+  proche(e.cash[3].encaissements, 1200, 'mars encaissé en avril (délai d’un mois), TTC');
+  proche(e.cash[4].encaissements, 1800);
+});
+
+test('ligne libre — charge exceptionnelle saisie mois par mois', () => {
+  const montantsMois: (number | null)[] = Array(12).fill(null);
+  montantsMois[6] = 400;
+  const e = fusionnerPrevisionnels(base(0), [charge('amende', 'Pénalité', 0, 0, { tauxTva: 0, categorie: 'chargesExceptionnelles', montantsMois })]);
+  assert.equal(e.pnl[6].chargesExceptionnelles, 400);
+  assert.equal(e.cash[6].decaissements, 400);
+  assert.equal(e.pnl[5].chargesExceptionnelles, 0);
+});

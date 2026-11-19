@@ -16,7 +16,8 @@ export type CategorieCharge =
   | 'salairesEtCharges'
   | 'remunerationDirigeant'
   | 'impotsEtTaxes'
-  | 'chargesFinancieres';
+  | 'chargesFinancieres'
+  | 'chargesExceptionnelles';
 
 /** Ligne du compte de résultat alimentée par une catégorie de saisie. */
 export function categoriePnl(
@@ -67,8 +68,9 @@ export interface MouvementPrevisionnel {
   /** Pour un mouvement bancaire hors compte de résultat : sens du flux de trésorerie. */
   sensCash?: 'entree' | 'sortie';
   /**
-   * Charge : montant HT propre à un mois (index 0-11), qui remplace le montant de base ce mois-là
-   * (ex. assurance à 70 €/mois qui passe à 80 € en novembre). `null` ou absent = montant de base.
+   * Charge ou produit : montant HT propre à un mois (index 0-11), qui remplace le montant de base
+   * ce mois-là (ex. assurance à 70 €/mois qui passe à 80 € en novembre). `null` ou absent = montant
+   * de base. Une ligne saisie librement mois par mois a un montant de base à 0.
    */
   montantsMois?: (number | null)[];
 }
@@ -115,9 +117,16 @@ export function fusionnerPrevisionnels(
     switch (mv.type) {
       case 'facture_a_venir': {
         // CA au mois de facturation, encaissement (TTC) au mois d'encaissement (défaut : facturation).
-        pnl[i].caHt += mv.montantHt;
-        const j = mv.moisEncaissement ?? i;
-        if (j >= 0 && j <= 11) cash[j].encaissements += ttc;
+        // Un montant propre à un mois (saisie mois par mois) garde le même délai d'encaissement.
+        const delaiEncaissement = (mv.moisEncaissement ?? i) - i;
+        for (let m = 0; m < 12; m++) {
+          if (m <= moisClotureIndex) continue;
+          const montant = montantSaisieMois(mv, m);
+          if (montant === 0) continue;
+          pnl[m].caHt += montant;
+          const j = m + delaiEncaissement;
+          if (j >= 0 && j <= 11) cash[j].encaissements += montant * (1 + mv.tauxTva / 100);
+        }
         break;
       }
       case 'charge_prevue': {
