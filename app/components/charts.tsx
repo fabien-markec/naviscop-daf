@@ -11,6 +11,7 @@ import {
   Line,
   ComposedChart,
   ReferenceLine,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -95,6 +96,7 @@ export function TresorerieRentabiliteChart({
         <YAxis tickFormatter={fmtK} tick={AXIS} tickLine={false} axisLine={false} width={38} />
         <Tooltip contentStyle={tooltipStyle} labelStyle={labelStyle} cursor={{ stroke: 'rgba(0,4,40,0.15)' }} formatter={(v: number) => eur(v)} />
         <ReferenceLine y={0} stroke={C.negatif} strokeDasharray="4 4" strokeOpacity={0.6} />
+        {moisRepere && <ReferenceArea x1={moisRepere} x2={moisRepere} fill={C.brand} fillOpacity={0.09} />}
         {moisRepere && (
           <ReferenceLine
             x={moisRepere}
@@ -114,8 +116,11 @@ export function TresorerieRentabiliteChart({
 
 export function FluxChart({
   data,
+  moisRepere,
 }: {
   data: { mois: string; encaissements: number; decaissements: number; solde: number }[];
+  /** Mois de référence (libellé court) : bande et trait bleus. */
+  moisRepere?: string;
 }) {
   return (
     <ResponsiveContainer width="100%" height={290}>
@@ -124,6 +129,16 @@ export function FluxChart({
         <XAxis dataKey="mois" tick={AXIS} tickLine={false} axisLine={false} dy={6} />
         <YAxis tickFormatter={fmtK} tick={AXIS} tickLine={false} axisLine={false} width={38} />
         <Tooltip contentStyle={tooltipStyle} labelStyle={labelStyle} cursor={{ fill: 'rgba(0,4,40,0.04)' }} formatter={(v: number) => eur(v)} />
+        {moisRepere && <ReferenceArea x1={moisRepere} x2={moisRepere} fill={C.brand} fillOpacity={0.09} />}
+        {moisRepere && (
+          <ReferenceLine
+            x={moisRepere}
+            stroke={C.brand}
+            strokeWidth={2}
+            strokeOpacity={0.55}
+            label={{ value: moisRepere, position: 'top', fill: C.brand, fontSize: 11, fontWeight: 700 }}
+          />
+        )}
         <Legend {...legendProps} />
         <Bar dataKey="encaissements" name="Encaissements" fill={C.positif} radius={[3, 3, 0, 0]} maxBarSize={18} {...noAnim} />
         <Bar dataKey="decaissements" name="Décaissements" fill={C.negatif} radius={[3, 3, 0, 0]} maxBarSize={18} {...noAnim} />
@@ -149,6 +164,7 @@ export function ResultatChart({
         <YAxis tickFormatter={fmtK} tick={AXIS} tickLine={false} axisLine={false} width={38} />
         <Tooltip contentStyle={tooltipStyle} labelStyle={labelStyle} cursor={{ fill: 'rgba(0,4,40,0.04)' }} formatter={(v: number) => eur(v)} />
         <ReferenceLine y={0} stroke={C.axis} strokeOpacity={0.4} />
+        {moisRepere && <ReferenceArea x1={moisRepere} x2={moisRepere} fill={C.brand} fillOpacity={0.09} />}
         {moisRepere && (
           <ReferenceLine
             x={moisRepere}

@@ -7,6 +7,8 @@ import { useDossier } from '@/lib/dossier-context';
 import { eur } from '@/lib/format';
 import { PageHeader, Section } from '@/components/ui';
 import { FluxChart } from '@/components/charts';
+
+const MOIS_COURT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
 import { CashDisponibleCard } from '@/components/enveloppes';
 import { ProjectionFiscale } from '@/components/projection-fiscale';
 
@@ -32,7 +34,8 @@ export default function TresoreriePage() {
   const tresoFiscale = useMemo(() => tresorerieApresFiscalite(entrees, moisClotureIndex ?? -1), [entrees, moisClotureIndex]);
 
   const chartData = tresorerie.parMois.map((m, i) => ({
-    mois: MOIS[i].slice(0, 3),
+    // Abréviations uniques (« Juin », « Juil ») : avec « Jui » en double, le repère du mois ne se plaçait pas.
+    mois: MOIS_COURT[i],
     encaissements: m.encaissements,
     decaissements: m.decaissements,
     solde: m.soldeFin,
@@ -52,7 +55,7 @@ export default function TresoreriePage() {
       <CashDisponibleCard data={cashDisponible} />
 
       <Section title="Encaissements, décaissements et solde">
-        <FluxChart data={chartData} />
+        <FluxChart data={chartData} moisRepere={vuePeriode !== 'annee' ? chartData[moisRef]?.mois : undefined} />
       </Section>
 
       {tresoFiscale && (
@@ -89,11 +92,22 @@ export default function TresoreriePage() {
                   <tr
                     key={i}
                     className={
-                      critique ? 'bg-rose-50' : vuePeriode !== 'annee' && i === moisRef ? 'bg-brand/[0.10] font-semibold [&>td:first-child]:text-brand' : ''
+                      vuePeriode !== 'annee' && i === moisRef
+                        ? 'bg-brand/[0.16] font-semibold [&>td:first-child]:shadow-[inset_3px_0_0_#0062B8]'
+                        : critique
+                          ? 'bg-rose-50'
+                          : ''
                     }
                     title={vuePeriode !== 'annee' && i === moisRef ? 'Mois sur lequel vous vous situez' : undefined}
                   >
-                    <td className="font-medium text-slate-800">{MOIS[i]}</td>
+                    <td className="font-medium text-slate-800">
+                      {MOIS[i]}
+                      {vuePeriode !== 'annee' && i === moisRef && (
+                        <span className="ml-2 rounded-full bg-brand px-1.5 py-px text-[9.5px] font-semibold text-white">
+                          {vuePeriode === 'aujourdhui' ? 'en cours' : 'repère'}
+                        </span>
+                      )}
+                    </td>
                     <td className="num text-slate-700">{eur(m.soldeDebut)}</td>
                     <td className="num text-emerald-600">{eur(m.encaissements)}</td>
                     <td className="num text-rose-600">{eur(m.decaissements)}</td>
