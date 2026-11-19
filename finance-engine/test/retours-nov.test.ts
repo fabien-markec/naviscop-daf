@@ -348,3 +348,37 @@ test('cash disponible — analyse : matelas, encaissements à venir, impôt non 
   assert.ok(a.regularisationUrssaf! > 0);
   assert.ok(a.points.some((x) => /régularisation l'an prochain/.test(x.texte)));
 });
+
+test('TVA — taux devinés à la saisie (catégorie, libellé, assujettissement)', async () => {
+  const { devinerTva } = await import('../src/tva.ts');
+  const assujetti = { ...profilIr(), tva: { assujetti: true, periodicite: 'mensuel' as const, taux: 0.2 } };
+  const t = (libelle: string, nature: 'produit' | 'charge', categorie?: Parameters<typeof devinerTva>[0]['categorie']) =>
+    devinerTva({ libelle, nature, categorie, profil: assujetti }).taux;
+  assert.equal(t('Assurance RCP', 'charge'), 0);
+  assert.equal(t('Frais bancaires', 'charge'), 0);
+  assert.equal(t('Loyer bureau', 'charge'), 0);
+  assert.equal(t('Loyer voiture', 'charge'), 20);
+  assert.equal(t('Carburant', 'charge'), 20);
+  assert.equal(t('Abonnement Doctolib', 'charge'), 20);
+  assert.equal(t('Billet de train', 'charge'), 10);
+  assert.equal(t('Eau', 'charge'), 5.5);
+  assert.equal(t('Salaire assistante', 'charge', 'salairesEtCharges'), 0);
+  assert.equal(t('Séance de groupe', 'produit'), 20);
+  assert.equal(devinerTva({ libelle: 'Carburant', nature: 'charge', profil: profilIr() }).taux, 0, 'Zoé non assujettie');
+});
+
+test('TVA — dossier non assujetti : charge au coût TTC, produit sans TVA encaissée', () => {
+  const e = fusionnerPrevisionnels(base(0, 0, profilIr()), [
+    charge('carbu', 'Carburant', 100, 3, { tauxTva: 20 }),
+    { id: 'p', type: 'facture_a_venir', libelle: 'Séances', montantHt: 1000, tauxTva: 20, moisIndex: 4 },
+  ]);
+  assert.equal(e.pnl[3].autresAchatsChargesExternes, 120, 'TVA non récupérable : coût TTC');
+  assert.equal(e.cash[3].decaissements, 120);
+  assert.equal(e.cash[4].encaissements, 1000, 'pas de TVA facturée');
+  // Dossier assujetti : HT au résultat, TTC en trésorerie.
+  const a = fusionnerPrevisionnels(base(0, 0, { ...profilIr(), tva: { assujetti: true, periodicite: 'mensuel', taux: 0.2 } }), [
+    charge('carbu', 'Carburant', 100, 3, { tauxTva: 20 }),
+  ]);
+  assert.equal(a.pnl[3].autresAchatsChargesExternes, 100);
+  assert.equal(a.cash[3].decaissements, 120);
+});

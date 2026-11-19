@@ -126,11 +126,15 @@ export function fusionnerPrevisionnels(
   const chargesFixes = [...(base.chargesFixes ?? [])];
 
   const annee = exercice || new Date().getFullYear();
+  // Dossier non assujetti à la TVA : il ne facture pas de TVA et ne la récupère pas sur ses achats
+  // (la TVA payée fait partie du coût).
+  const assujetti = base.profilFiscal?.tva.assujetti !== false;
 
   for (const mv of mouvements) {
     // Investissement détaillé : piloté par ses dates, y compris acheté une année précédente.
     if (mv.type === 'investissement' && investissementValide(mv)) {
-      appliquerInvestissement(mv, annee, moisClotureIndex, pnl, cash, chargesFixes);
+      const inv = assujetti ? mv : { ...mv, investissement: { ...mv.investissement!, tvaRecuperable: false } };
+      appliquerInvestissement(inv, annee, moisClotureIndex, pnl, cash, chargesFixes);
       continue;
     }
     const i = mv.moisIndex;
@@ -150,7 +154,7 @@ export function fusionnerPrevisionnels(
           if (montant === 0) continue;
           pnl[m].caHt += montant;
           const j = m + delaiEncaissement;
-          if (j >= 0 && j <= 11) cash[j].encaissements += montant * (1 + mv.tauxTva / 100);
+          if (j >= 0 && j <= 11) cash[j].encaissements += assujetti ? montant * (1 + mv.tauxTva / 100) : montant;
         }
         break;
       }
@@ -160,6 +164,9 @@ export function fusionnerPrevisionnels(
         const estRemuneration = catSaisie === 'remunerationDirigeant';
         // Pas de TVA sur un salaire, une rémunération, une cotisation ou un impôt, même si un taux a été saisi.
         const sansTva = CATEGORIES_SANS_TVA.has(catSaisie);
+        // Non assujetti : la TVA payée n'est pas récupérable, elle entre dans le coût (résultat TTC).
+        const coef = sansTva ? 1 : 1 + mv.tauxTva / 100;
+        const coutResultat = (montant: number) => (assujetti ? montant : montant * coef);
         const dec = decalageMois(mv.delaiPaiementJours);
         // La rémunération du dirigeant a sa propre ligne « Rémunération à venir » : pas dans les charges fixes.
         // Dotation aux amortissements : charge du résultat sans sortie d'argent (l'achat du bien se
@@ -167,7 +174,7 @@ export function fusionnerPrevisionnels(
         const sansTresorerie = catSaisie === 'amortissements';
         const compteCommeFixe = !!mv.estFixe && !estRemuneration;
         if (compteCommeFixe && !sansTresorerie && i > moisClotureIndex) {
-          chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: mv.montantHt, origine: 'saisie' });
+          chargesFixes.push({ id: mv.id, libelle: mv.libelle, montant: assujetti ? mv.montantHt : mv.montantHt * coef, origine: 'saisie' });
         }
         // Mois d'application : une seule fois, ou chaque mois (charge fixe) du mois de départ à décembre,
         // avec le montant propre au mois quand il a été modifié dans le tableau.
@@ -175,11 +182,11 @@ export function fusionnerPrevisionnels(
           if (m <= moisClotureIndex) continue;
           const montant = montantSaisieMois(mv, m);
           if (montant === 0) continue;
-          pnl[m][cat] += montant;
-          if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + montant;
+          pnl[m][cat] += coutResultat(montant);
+          if (compteCommeFixe) pnl[m].dontChargesFixes = (pnl[m].dontChargesFixes ?? 0) + coutResultat(montant);
           if (estRemuneration) pnl[m].dontRemunerationDirigeant = (pnl[m].dontRemunerationDirigeant ?? 0) + montant;
           const p = m + dec;
-          if (!sansTresorerie && p >= 0 && p <= 11) cash[p].decaissements += sansTva ? montant : montant * (1 + mv.tauxTva / 100);
+          if (!sansTresorerie && p >= 0 && p <= 11) cash[p].decaissements += montant * coef;
         }
         break;
       }
