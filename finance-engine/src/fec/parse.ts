@@ -31,12 +31,40 @@ function normaliser(nom: string): string {
     .replace(/[^a-z]/g, '');
 }
 
+/**
+ * Lit un montant tel qu'exporté par les logiciels comptables :
+ *  - « 1 234,56 » (espaces, y compris insécables), « 1234.56 » ;
+ *  - « 1.234,56 » et « 1,234.56 » : quand point et virgule coexistent, le dernier est le décimal ;
+ *  - « 1.234.567 » / « 1,234,567 » : un séparateur répété est un séparateur de milliers ;
+ *  - négatifs : « -1234,56 », « −1234,56 », « (1 234,56) », « 1234,56- ».
+ */
 export function parseMontant(valeur: string | undefined): number {
   if (!valeur) return 0;
-  const nettoye = valeur.trim().replace(/\s/g, '').replace(',', '.');
-  if (nettoye === '' || nettoye === '-') return 0;
-  const n = Number.parseFloat(nettoye);
-  return Number.isFinite(n) ? n : 0;
+  let v = valeur.trim().replace(/\s/g, '').replace(/[−–]/g, '-');
+  let negatif = false;
+  const parentheses = /^\((.*)\)$/.exec(v);
+  if (parentheses) {
+    negatif = true;
+    v = parentheses[1];
+  }
+  if (v.length > 1 && v.endsWith('-') && !v.startsWith('-')) {
+    negatif = true;
+    v = v.slice(0, -1);
+  }
+  const iVirgule = v.lastIndexOf(',');
+  const iPoint = v.lastIndexOf('.');
+  const nb = (c: string) => v.split(c).length - 1;
+  if (iVirgule >= 0 && iPoint >= 0) {
+    v = iVirgule > iPoint ? v.replace(/\./g, '').replace(',', '.') : v.replace(/,/g, '');
+  } else if (iVirgule >= 0) {
+    v = nb(',') > 1 ? v.replace(/,/g, '') : v.replace(',', '.');
+  } else if (iPoint >= 0 && nb('.') > 1) {
+    v = v.replace(/\./g, '');
+  }
+  if (v === '' || v === '-' || v === '+') return 0;
+  const n = Number.parseFloat(v);
+  if (!Number.isFinite(n) || n === 0) return 0;
+  return negatif ? -Math.abs(n) : n;
 }
 
 export function parseDate(valeur: string): { annee: number; moisIndex: number } {
