@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
 import { calculerTresorerie } from '../src/cashflow.ts';
-import { parseBalance, totauxBalance, construireEntreesDepuisBalance, appliquerBalanceCumulee } from '../src/balance.ts';
+import { parseBalance, totauxBalance, construireEntreesDepuisBalance, appliquerBalanceCumulee, entreesMoteurDepuisBalance } from '../src/balance.ts';
 import type { EntreesMoteur } from '../src/types.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
 import { estJournalOuverture, lignesOuverture, categoriePourCompte } from '../src/fec/mapping.ts';
@@ -343,4 +343,23 @@ test('#2 — balance cumulée : TVA du mois limitée au CA 70 et aux charges 60-
   const majNa = appliquerBalanceCumulee(na, BAL_TVA, 0);
   assert.equal(majNa.cash[0].encaissements, 123000);
   assert.equal(majNa.cash[0].decaissements, 109500);
+});
+
+test('#1 — balance : le solde banque est celui de l\'arrêté, le solde de fin retombe dessus', () => {
+  const bal = ['Compte;Intitulé;Solde débiteur;Solde créditeur',
+    '512000;Banque;10000,00;', '411000;Clients;5000,00;', '706000;Prestations;;120000,00',
+    '641000;Salaires;60000,00;', '607000;Achats;40000,00;'].join('\n');
+  // Balance annuelle : banque 10 000 au 31/12.
+  const { entrees } = entreesMoteurDepuisBalance(bal);
+  // Flux : 144 000 encaissés − (60 000 + 48 000) décaissés = +36 000 → 1er janvier : −26 000.
+  assert.equal(entrees.parametrage.soldeInitialTresorerie, -26000);
+  const t = calculerTresorerie(entrees.parametrage.soldeInitialTresorerie, entrees.cash);
+  assert.equal(Math.round(t.soldeFinAnnee * 100) / 100, 10000);
+  // Balance cumulée arrêtée à fin juin : banque 10 000 au 30/06.
+  const { entrees: e6 } = entreesMoteurDepuisBalance(bal, {}, 5);
+  const t6 = calculerTresorerie(e6.parametrage.soldeInitialTresorerie, e6.cash);
+  assert.equal(Math.round(t6.parMois[5].soldeFin * 100) / 100, 10000);
+  assert.equal(e6.parametrage.soldeInitialTresorerie, -26000);
+  // Un solde initial saisi au paramétrage reste prioritaire.
+  assert.equal(entreesMoteurDepuisBalance(bal, { soldeInitialTresorerie: 1234 }).entrees.parametrage.soldeInitialTresorerie, 1234);
 });

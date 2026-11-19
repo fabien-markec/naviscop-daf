@@ -4,7 +4,8 @@
  * Une balance donne le solde par compte sur une période, sans le détail des écritures
  * ni la ventilation mensuelle. On reconstruit donc :
  *  - le compte de résultat annuel (classes 6 et 7), réparti à plat sur 12 mois ;
- *  - les créances clients (solde 411) et le solde de trésorerie (comptes 5) ;
+ *  - les créances clients (solde 411) ; le solde de trésorerie (comptes 5) est celui de l'arrêté :
+ *    le solde initial (1er janvier) s'en déduit en retirant les flux reconstitués jusqu'à l'arrêté ;
  *  - le détail des charges par poste (un poste = un compte de classe 6).
  * La trésorerie mensuelle est approchée (lissée) faute de dates : à affiner avec un FEC.
  */
@@ -146,6 +147,7 @@ export interface EntreesDepuisBalance {
   pnl: LignePnlMensuelle[];
   cash: LigneCashMensuelle[];
   creancesClients: number;
+  /** Solde au 1er janvier : solde banque à l'arrêté − flux nets reconstitués des mois 0 à l'arrêté. */
   soldeInitialTresorerie: number;
   detail: DetailFinancier;
 }
@@ -300,11 +302,16 @@ export function construireEntreesDepuisBalance(
   const decR = repartirSur(chargesTotales + (t.pnl.achatsMarchandisesMp + t.chargesExternesAvecTva) * tva, nb);
   const cash: LigneCashMensuelle[] = Array.from({ length: 12 }, (_, i) => ({ encaissements: encR[i], decaissements: decR[i] }));
 
+  // La balance donne le solde banque à l'arrêté, pas au 1er janvier : on retire les flux
+  // reconstitués des mois 0..arrêté pour que le solde de fin du mois d'arrêté retombe sur la banque.
+  let fluxNet = 0;
+  for (let i = 0; i < nb; i++) fluxNet += encR[i] - decR[i];
+
   return {
     pnl,
     cash,
     creancesClients: t.creancesClients,
-    soldeInitialTresorerie: t.soldeTresorerie,
+    soldeInitialTresorerie: r2(t.soldeTresorerie - fluxNet),
     detail: { charges: t.charges, clients: [] },
   };
 }

@@ -32,7 +32,9 @@ test('balance — reconstruction compte de résultat + détail + position', () =
   assert.equal(b.pnl[0].caHt, 10000);
   assert.equal(b.pnl[0].achatsMarchandisesMp, Math.round((40000 / 12) * 100) / 100);
   assert.equal(b.creancesClients, 15000);
-  assert.equal(b.soldeInitialTresorerie, 25000);
+  // Banque 25 000 = solde de CLÔTURE ; le solde au 1er janvier s'en déduit en retirant les flux
+  // reconstitués : 144 000 encaissés (120 000 × 1,2) − 92 400 décaissés ((40 000 + 12 000) × 1,2 + 30 000).
+  assert.equal(b.soldeInitialTresorerie, 25000 - (144000 - 92400));
   // Détail des charges : 3 postes, achats en tête (40000), puis salaires (30000).
   assert.equal(b.detail.charges.length, 3);
   assert.equal(b.detail.charges[0].compte, '607000');
