@@ -182,11 +182,11 @@ export default function DashboardPage() {
             label="Seuil de rentabilité"
             value={eur(kpis.seuilRentabilite)}
             hint="CA à atteindre pour être rentable"
-            info="Le chiffre d’affaires minimum à réaliser pour couvrir toutes vos charges. En dessous, vous perdez de l’argent ; au-dessus, vous en gagnez."
+            info="Le chiffre d’affaires minimum à réaliser pour couvrir vos charges fixes (celles marquées « fixe »), compte tenu de votre taux de marge. En dessous, vous perdez de l’argent ; au-dessus, vous en gagnez."
             calcul={{
               formule: 'Seuil = Charges fixes ÷ taux de marge',
               lignes: [
-                { label: 'Charges fixes (annuelles)', valeur: eur(pnl.annuel.chargesFixesTotales) },
+                { label: chargesFixesAnnuelles(entrees).declarees ? 'Charges marquées fixes (annuelles)' : 'Charges fixes estimées (annuelles)', valeur: eur(chargesFixesAnnuelles(entrees).montant) },
                 { label: 'Taux de marge', valeur: pct(kpis.tauxMarque) },
                 { label: '= Seuil de rentabilité', valeur: eur(kpis.seuilRentabilite) },
               ],
