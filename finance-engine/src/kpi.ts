@@ -4,6 +4,7 @@
 import type { EntreesMoteur } from './types.ts';
 import { calculerPnl } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
+import { tresorerieApresFiscalite } from './profil-fiscal.ts';
 import { capaciteRemunerationTresorerie } from './remuneration.ts';
 
 export interface Kpis {
@@ -48,14 +49,18 @@ export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1, moisClotu
   const { parametrage: p } = entrees;
   const pnl = calculerPnl(entrees.pnl);
   const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
-  const soldesFin = treso.parMois.map((m) => m.soldeFin);
+  // Soldes réels : prélèvements fiscaux projetés (URSSAF, impôt, TVA) déduits, comme dans le plan
+  // de trésorerie « après fiscalité » et le cash disponible.
+  const tf = tresorerieApresFiscalite(entrees, moisClotureIndex);
+  const soldesFin = tf ? tf.parMois.map((m) => m.soldeApres) : treso.parMois.map((m) => m.soldeFin);
+  const dernierActif = entrees.cash.reduce((idx, c, i) => (c.encaissements !== 0 || c.decaissements !== 0 ? i : idx), -1);
   const depart = moisCourant >= 0 && moisCourant <= 11 ? moisCourant : -1;
   const horizon = (nbMois: number) => Math.min(depart + nbMois, soldesFin.length - 1);
 
   const tmcv = pnl.annuel.tauxMarqueBrute;
   const seuilRentabilite = tmcv === 0 ? 0 : pnl.annuel.chargesFixesTotales / tmcv;
 
-  const tresorerieDisponible = depart >= 0 ? soldesFin[depart] : treso.soldeADate;
+  const tresorerieDisponible = depart >= 0 ? soldesFin[depart] : dernierActif >= 0 ? soldesFin[dernierActif] : treso.soldeADate;
   const moisTresorerieAvance =
     treso.decaissementMensuelMoyen === 0
       ? 0

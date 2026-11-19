@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, capaciteRemunerationTresorerie } from '@naviscop/finance-engine';
+import { MOIS, calculerPnl, calculerTableauDeBord, chargesFixesAnnuelles, capaciteRemunerationTresorerie, tresorerieApresFiscalite } from '@naviscop/finance-engine';
 import { useDossier } from '@/lib/dossier-context';
 import { eur, pct } from '@/lib/format';
 import { KpiCard, StatBar, PageHeader, Section, ListeAlertes } from '@/components/ui';
@@ -37,7 +37,10 @@ export default function DashboardPage() {
   );
   const { kpis, tresorerie, pnl, alertes, cashDisponible, objectifsAtteints } = tableauDeBord;
   const nomMoisRef = MOIS[moisRef].toLowerCase();
-  const soldeADate = tresorerie.parMois[moisRef]?.soldeFin ?? kpis.tresorerieDisponible;
+  // Soldes réels : prélèvements fiscaux projetés déduits (même base que le cash disponible).
+  const apresFiscalite = useMemo(() => tresorerieApresFiscalite(entrees, moisClotureIndex), [entrees, moisClotureIndex]);
+  const soldeMois = (i: number) => apresFiscalite?.parMois[i].soldeApres ?? tresorerie.parMois[i]?.soldeFin ?? 0;
+  const soldeADate = soldeMois(moisRef);
   // Compte de résultat cumulé de janvier à la fin du mois de référence.
   const pnlCumul = useMemo(() => calculerPnl(entrees.pnl.slice(0, moisRef + 1)).annuel, [entrees, moisRef]);
   const gestion = vue === 'annee' ? pnl.annuel : pnlCumul;
@@ -50,9 +53,9 @@ export default function DashboardPage() {
   const sansPrevision = vue !== 'aujourdhui' && previsionnels.length === 0;
   // Graphique arrêté au mois où l'on se situe (12 mois en « Prévision fin d'année »).
   const finGraphique = vue === 'annee' ? 11 : moisRef;
-  const chartData = tresorerie.parMois.slice(0, finGraphique + 1).map((m, i) => ({
+  const chartData = tresorerie.parMois.slice(0, finGraphique + 1).map((_, i) => ({
     mois: MOIS_COURT[i],
-    solde: m.soldeFin,
+    solde: soldeMois(i),
     resultatCumule: pnl.resultatCumule[i],
   }));
   // Mois sans aucune recette saisie (ni CA ni encaissement) alors que le dossier en a ailleurs :
