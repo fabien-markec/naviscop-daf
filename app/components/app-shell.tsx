@@ -25,7 +25,17 @@ function EcranCentre({ children }: { children: React.ReactNode }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { connecte, chargement, erreurChargement, actifId, dateBilan, profilFiscal } = useDossier();
+  const {
+    role,
+    connecte,
+    chargement,
+    erreurChargement,
+    erreurEnregistrement,
+    effacerErreurEnregistrement,
+    actifId,
+    dateBilan,
+    profilFiscal,
+  } = useDossier();
   const path = usePathname();
 
   // La page d'invitation est autonome (plein écran, sans barre latérale ni bulle).
@@ -64,7 +74,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Exception : /import et /nouveau servent justement à créer un dossier.
   const horsCreation = path !== '/import' && path !== '/nouveau';
   const imposerChoix = connecte && !actifId && horsCreation;
-  // Dossier choisi mais non configuré (date de bilan ou profil fiscal manquant) : on impose la config.
+  // Dossier choisi mais non configuré (date de bilan ou profil fiscal manquant) : on impose la config
+  // au DAF. Un client invité ne peut pas modifier le dossier (RLS) : il attend son conseiller.
   const imposerDateBilan = connecte && !!actifId && (!dateBilan || !profilFiscal) && horsCreation;
   const bloque = imposerChoix || imposerDateBilan;
 
@@ -73,7 +84,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <main className="flex-1 overflow-x-hidden px-4 pb-10 pt-20 sm:px-6 lg:px-10 lg:py-8">
         <div className="rise mx-auto max-w-6xl">
-          {imposerChoix ? <ChoixDossier /> : imposerDateBilan ? <ModuleDateBilan key={actifId} /> : children}
+          {erreurEnregistrement && (
+            <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <span>
+                <b className="font-semibold">Enregistrement impossible.</b> {erreurEnregistrement} La modification affichée n’a
+                pas été conservée : rechargez la page pour revoir les données enregistrées.
+              </span>
+              <button type="button" onClick={effacerErreurEnregistrement} className="flex-none text-xs font-medium underline">
+                Fermer
+              </button>
+            </div>
+          )}
+          {imposerChoix ? (
+            <ChoixDossier />
+          ) : imposerDateBilan ? (
+            role === 'client' ? (
+              <div className="card mx-auto max-w-xl p-6">
+                <h1 className="mb-1 text-lg font-semibold text-navy">Dossier en cours de préparation</h1>
+                <p className="text-sm text-slate-700">
+                  Votre conseiller doit d’abord configurer le dossier (date de clôture et profil fiscal). Vous pourrez suivre
+                  votre pilotage dès que c’est fait.
+                </p>
+              </div>
+            ) : (
+              <ModuleDateBilan key={actifId} />
+            )
+          ) : (
+            children
+          )}
         </div>
       </main>
       {!bloque && <AssistantBulle />}

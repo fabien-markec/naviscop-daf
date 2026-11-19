@@ -131,6 +131,9 @@ interface DossierContextValue {
   chargement: boolean;
   /** Message d'erreur si le chargement des dossiers (mode connecté) a échoué, sinon null. */
   erreurChargement: string | null;
+  /** Dernier enregistrement refusé ou échoué (affiché à l'utilisateur), sinon null. */
+  erreurEnregistrement: string | null;
+  effacerErreurEnregistrement: () => void;
   connecte: boolean;
   ouvrirDossier: (id: string) => void;
   ajouterDossier: (nom: string, entreesBase: EntreesMoteur, metier?: string) => void;
@@ -236,6 +239,12 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
   };
   const [chargement, setChargement] = useState<boolean>(supabaseConfigured);
   const [erreurChargement, setErreurChargement] = useState<string | null>(null);
+  const [erreurEnregistrement, setErreurEnregistrement] = useState<string | null>(null);
+  /** Échec d'écriture en base : tracé en console ET signalé à l'utilisateur (plus de perte silencieuse). */
+  const echec = (libelle: string) => (e: unknown) => {
+    console.error(libelle, e);
+    setErreurEnregistrement(`${libelle} : ${messageErreur(e)}.`);
+  };
   // Mode démo : tant que le localStorage n'a pas été relu, on n'y écrit rien (sinon le
   // workspace par défaut écrase les dossiers enregistrés si la page plante au 1er rendu).
   const [restaure, setRestaure] = useState(false);
@@ -341,12 +350,20 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       tableauDeBord: calculerTableauDeBord(entrees, actif?.moisClotureIndex ?? -1, moisCourant),
       chargement,
       erreurChargement,
+      erreurEnregistrement,
+      effacerErreurEnregistrement: () => setErreurEnregistrement(null),
       connecte: supabaseConfigured,
       ouvrirDossier: (id) => majWs((s) => ({ ...s, actifId: id })),
 
       ajouterDossier: async (nom, entreesBase, metier = '') => {
         const clot = dernierMoisActif(entreesBase);
-        const id = supabaseConfigured ? await creerDossier(nom, entreesBase, metier, clot) : crypto.randomUUID();
+        let id: string;
+        try {
+          id = supabaseConfigured ? await creerDossier(nom, entreesBase, metier, clot) : crypto.randomUUID();
+        } catch (e) {
+          echec('Création du dossier échouée')(e);
+          return;
+        }
         ajouterAuWorkspace({ id, nom, metier, entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 });
       },
 
@@ -355,7 +372,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
           try {
             await supprimerDossierDb(id);
           } catch (e) {
-            console.error('Suppression échouée', e);
+            echec('Suppression échouée')(e);
             return;
           }
         }
@@ -369,14 +386,20 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
 
       activerDossier: async (nom, entreesBase) => {
         const clot = dernierMoisActif(entreesBase);
-        const id = supabaseConfigured ? await creerDossier(nom, entreesBase, '', clot) : crypto.randomUUID();
+        let id: string;
+        try {
+          id = supabaseConfigured ? await creerDossier(nom, entreesBase, '', clot) : crypto.randomUUID();
+        } catch (e) {
+          echec('Création du dossier échouée')(e);
+          return;
+        }
         ajouterAuWorkspace({ id, nom, metier: '', entreesBase, previsionnels: [], planActions: [], moisClotureIndex: clot, dateBilan: '', exercice: 0 });
       },
 
       majParametrage: (patch) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, parametrage: { ...d.entreesBase.parametrage, ...patch } } }));
-        if (supabaseConfigured) majParametrageDb(id, patch).catch((e) => console.error('MAJ paramétrage échouée', e));
+        if (supabaseConfigured) majParametrageDb(id, patch).catch(echec('Mise à jour paramétrage échouée'));
       },
 
       majReelMois: (moisIndex, patch) => {
@@ -388,7 +411,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
             pnl: d.entreesBase.pnl.map((m, i) => (i === moisIndex ? { ...m, ...patch } : m)),
           },
         }));
-        if (supabaseConfigured) majPnlMoisDb(id, moisIndex, patch).catch((e) => console.error('MAJ réalisé échouée', e));
+        if (supabaseConfigured) majPnlMoisDb(id, moisIndex, patch).catch(echec('Mise à jour réalisé échouée'));
       },
 
       majCashMois: (moisIndex, patch) => {
@@ -400,13 +423,13 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
             cash: d.entreesBase.cash.map((m, i) => (i === moisIndex ? { ...m, ...patch } : m)),
           },
         }));
-        if (supabaseConfigured) majCashMoisDb(id, moisIndex, patch).catch((e) => console.error('MAJ trésorerie échouée', e));
+        if (supabaseConfigured) majCashMoisDb(id, moisIndex, patch).catch(echec('Mise à jour trésorerie échouée'));
       },
 
       majCreances: (montant) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, creancesClients: montant } }));
-        if (supabaseConfigured) majCreancesDb(id, montant).catch((e) => console.error('MAJ créances échouée', e));
+        if (supabaseConfigured) majCreancesDb(id, montant).catch(echec('Mise à jour créances échouée'));
       },
 
       avancerDossierCumule: (contenuBalance, moisArrete) => {
@@ -415,26 +438,26 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         if (!actifCourant) return;
         const maj = appliquerBalanceCumulee(actifCourant.entreesBase, contenuBalance, moisArrete);
         majDossier(id, (d) => ({ ...d, entreesBase: maj, moisClotureIndex: moisArrete }));
-        if (supabaseConfigured) avancerDossierDb(id, maj, moisArrete).catch((e) => console.error('Avancement balance cumulée échoué', e));
+        if (supabaseConfigured) avancerDossierDb(id, maj, moisArrete).catch(echec('Avancement balance cumulée échoué'));
       },
 
       majMoisCloture: (moisClotureIndex) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, moisClotureIndex }));
-        if (supabaseConfigured) majMoisClotureDb(id, moisClotureIndex).catch((e) => console.error('MAJ clôture échouée', e));
+        if (supabaseConfigured) majMoisClotureDb(id, moisClotureIndex).catch(echec('Mise à jour clôture échouée'));
       },
 
       majDateBilan: (dateBilan) => {
         const id = idActif();
         const annee = Number((dateBilan || '').slice(0, 4)) || 0;
         majDossier(id, (d) => ({ ...d, dateBilan, exercice: annee }));
-        if (supabaseConfigured) majDateBilanDb(id, dateBilan, annee).catch((e) => console.error('MAJ date de bilan échouée', e));
+        if (supabaseConfigured) majDateBilanDb(id, dateBilan, annee).catch(echec('Mise à jour date de bilan échouée'));
       },
 
       majProfilFiscal: (profil) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, profilFiscal: profil } }));
-        if (supabaseConfigured) majProfilFiscalDb(id, profil).catch((e) => console.error('MAJ profil fiscal échouée', e));
+        if (supabaseConfigured) majProfilFiscalDb(id, profil).catch(echec('Mise à jour profil fiscal échouée'));
       },
 
       renommerDossier: (nomDossier) => {
@@ -444,7 +467,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         const base = actifCourant ? actifCourant.nom.replace(/\s+\d{4}$/, '').trim() : '';
         const ids = dossiers.filter((d) => d.id === actifId || (base && d.nom.replace(/\s+\d{4}$/, '').trim() === base)).map((d) => d.id);
         majWs((s) => ({ ...s, dossiers: s.dossiers.map((d) => (ids.includes(d.id) ? { ...d, nom: nomDossier } : d)) }));
-        if (supabaseConfigured) for (const id of ids) renommerDossierDb(id, nomDossier).catch((e) => console.error('Renommage dossier échoué', e));
+        if (supabaseConfigured) for (const id of ids) renommerDossierDb(id, nomDossier).catch(echec('Renommage dossier échoué'));
       },
 
       creerDossierVierge: async (nomDossier, profil, dateBilan) => {
@@ -504,10 +527,15 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         let id: string;
         let previsionnels: MouvementPrevisionnel[];
         if (supabaseConfigured) {
-          id = await creerDossier(nom, nouvelles, dossierN.metier, -1, dateSuiv, anneeSuiv);
+          try {
+            id = await creerDossier(nom, nouvelles, dossierN.metier, -1, dateSuiv, anneeSuiv);
+          } catch (e) {
+            echec('Création de l’exercice suivant échouée')(e);
+            return;
+          }
           const copies = await Promise.allSettled(investissements.map((mv) => ajouterPrevisionnelDb(id, mv)));
           previsionnels = copies.flatMap((c) => (c.status === 'fulfilled' ? [c.value] : []));
-          for (const c of copies) if (c.status === 'rejected') console.error('Copie d’un investissement vers N+1 échouée', c.reason);
+          for (const c of copies) if (c.status === 'rejected') echec('Copie d’un investissement vers l’exercice suivant échouée')(c.reason);
         } else {
           id = crypto.randomUUID();
           previsionnels = investissements.map((mv) => ({ ...mv, id: crypto.randomUUID() }));
@@ -522,7 +550,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         const actifCourant = wsRef.current.dossiers.find((d) => d.id === id);
         const liste = [...(actifCourant?.entreesBase.chargesFixes ?? []), { ...charge, id: crypto.randomUUID() }];
         majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
-        if (supabaseConfigured) majChargesFixesDb(id, liste).catch((e) => console.error('Ajout charge fixe échoué', e));
+        if (supabaseConfigured) majChargesFixesDb(id, liste).catch(echec('Ajout charge fixe échoué'));
       },
 
       supprimerChargeFixe: (idCharge) => {
@@ -530,7 +558,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         const actifCourant = wsRef.current.dossiers.find((d) => d.id === id);
         const liste = (actifCourant?.entreesBase.chargesFixes ?? []).filter((c) => c.id !== idCharge);
         majDossier(id, (d) => ({ ...d, entreesBase: { ...d.entreesBase, chargesFixes: liste } }));
-        if (supabaseConfigured) majChargesFixesDb(id, liste).catch((e) => console.error('Suppression charge fixe échouée', e));
+        if (supabaseConfigured) majChargesFixesDb(id, liste).catch(echec('Suppression charge fixe échouée'));
       },
 
       ajouterPrevisionnel: async (mv) => {
@@ -543,7 +571,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
             const cree = await ajouterPrevisionnelDb(id, mv);
             majDossier(id, (d) => ({ ...d, previsionnels: [cree, ...d.previsionnels] }));
           } catch (e) {
-            console.error('Ajout prévisionnel échoué', e);
+            echec('Ajout prévisionnel échoué')(e);
           }
         } else {
           majDossier(id, (d) => ({ ...d, previsionnels: [{ ...mv, id: crypto.randomUUID() }, ...d.previsionnels] }));
@@ -553,13 +581,13 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       majPrevisionnel: (idmv, patch) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, previsionnels: d.previsionnels.map((m) => (m.id === idmv ? { ...m, ...patch } : m)) }));
-        if (supabaseConfigured) majPrevisionnelDb(idmv, patch).catch((e) => console.error('MAJ prévisionnel échouée', e));
+        if (supabaseConfigured) majPrevisionnelDb(idmv, patch).catch(echec('Mise à jour prévisionnel échouée'));
       },
 
       supprimerPrevisionnel: (idmv) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, previsionnels: d.previsionnels.filter((m) => m.id !== idmv) }));
-        if (supabaseConfigured) supprimerPrevisionnelDb(idmv).catch((e) => console.error('Suppression prévisionnel échouée', e));
+        if (supabaseConfigured) supprimerPrevisionnelDb(idmv).catch(echec('Suppression prévisionnel échouée'));
       },
 
       ajouterAction: async (a) => {
@@ -570,7 +598,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
             const cree = await ajouterActionDb(id, a);
             majDossier(id, (d) => ({ ...d, planActions: [cree, ...(d.planActions ?? [])] }));
           } catch (e) {
-            console.error('Ajout action échoué', e);
+            echec('Ajout action échoué')(e);
           }
         } else {
           majDossier(id, (d) => ({ ...d, planActions: [{ ...a, id: crypto.randomUUID(), statut: 'a_faire' }, ...(d.planActions ?? [])] }));
@@ -580,19 +608,19 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       majStatutAction: (idAction, statut) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === idAction ? { ...i, statut } : i)) }));
-        if (supabaseConfigured) majStatutActionDb(idAction, statut).catch((e) => console.error('MAJ statut action échouée', e));
+        if (supabaseConfigured) majStatutActionDb(idAction, statut).catch(echec('Mise à jour statut action échouée'));
       },
 
       majAction: (idAction, patch) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).map((i) => (i.id === idAction ? { ...i, ...patch } : i)) }));
-        if (supabaseConfigured) majActionDb(idAction, patch).catch((e) => console.error('MAJ action échouée', e));
+        if (supabaseConfigured) majActionDb(idAction, patch).catch(echec('Mise à jour action échouée'));
       },
 
       supprimerAction: (idAction) => {
         const id = idActif();
         majDossier(id, (d) => ({ ...d, planActions: (d.planActions ?? []).filter((i) => i.id !== idAction) }));
-        if (supabaseConfigured) supprimerActionDb(idAction).catch((e) => console.error('Suppression action échouée', e));
+        if (supabaseConfigured) supprimerActionDb(idAction).catch(echec('Suppression action échouée'));
       },
 
       reinitialiser: () => {
@@ -603,7 +631,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         supabase?.auth.signOut();
       },
     };
-  }, [ws, chargement, erreurChargement, vuePeriode, moisPerso]);
+  }, [ws, chargement, erreurChargement, erreurEnregistrement, vuePeriode, moisPerso]);
 
   return <DossierContext.Provider value={value}>{children}</DossierContext.Provider>;
 }

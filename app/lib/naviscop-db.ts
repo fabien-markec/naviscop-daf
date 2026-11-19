@@ -220,6 +220,21 @@ export async function chargerDossiers(): Promise<DossierRow[]> {
 }
 
 // ---------- écriture ----------
+/**
+ * Met à jour une ligne de la table dossiers et vérifie qu'une ligne a bien été modifiée. La RLS
+ * réserve cette table au DAF du dossier : pour un autre utilisateur (client invité), l'update ne
+ * lève pas d'erreur mais ne touche aucune ligne, et la modification serait perdue sans le dire.
+ */
+async function majLigneDossier(dossierId: string, champs: Record<string, unknown>): Promise<void> {
+  const { data, error } = await db().from('dossiers').update(champs).eq('id', dossierId).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) {
+    const refus = new Error('modification refusée, seul le conseiller (DAF) du dossier peut modifier ces informations');
+    console.error('Aucune ligne de dossiers modifiée', { dossierId, champs: Object.keys(champs) });
+    throw refus;
+  }
+}
+
 export async function creerDossier(
   nom: string,
   entreesBase: EntreesMoteur,
@@ -374,39 +389,34 @@ export async function avancerDossierDb(
     s.from('dossier_cash').update({ encaissements: c.encaissements, decaissements: c.decaissements })
       .eq('dossier_id', dossierId).eq('mois', moisArrete),
     s.from('dossier_parametrage').update({ creances_clients: entrees.creancesClients ?? 0 }).eq('dossier_id', dossierId),
-    s.from('dossiers').update({ detail_financier: entrees.detail ?? null, mois_cloture_index: moisArrete }).eq('id', dossierId),
   ]);
   for (const r of res) if (r.error) throw r.error;
+  await majLigneDossier(dossierId, { detail_financier: entrees.detail ?? null, mois_cloture_index: moisArrete });
 }
 
 /** Met à jour le dernier mois clôturé d'un dossier. */
 export async function majMoisClotureDb(dossierId: string, moisClotureIndex: number): Promise<void> {
-  const { error } = await db().from('dossiers').update({ mois_cloture_index: moisClotureIndex }).eq('id', dossierId);
-  if (error) throw error;
+  await majLigneDossier(dossierId, { mois_cloture_index: moisClotureIndex });
 }
 
 /** Met à jour la liste des charges fixes mensuelles d'un dossier. */
 export async function majChargesFixesDb(dossierId: string, chargesFixes: EntreesMoteur['chargesFixes']): Promise<void> {
-  const { error } = await db().from('dossiers').update({ charges_fixes: chargesFixes ?? null }).eq('id', dossierId);
-  if (error) throw error;
+  await majLigneDossier(dossierId, { charges_fixes: chargesFixes ?? null });
 }
 
 /** Met à jour la date de bilan (clôture) et l'année d'exercice d'un dossier. */
 export async function majDateBilanDb(dossierId: string, dateBilan: string, exercice: number): Promise<void> {
-  const { error } = await db().from('dossiers').update({ date_bilan: dateBilan || null, exercice: exercice || null }).eq('id', dossierId);
-  if (error) throw error;
+  await majLigneDossier(dossierId, { date_bilan: dateBilan || null, exercice: exercice || null });
 }
 
 /** Met à jour le profil fiscal (statut, régime, URSSAF/impôt/TVA) d'un dossier. */
 export async function majProfilFiscalDb(dossierId: string, profil: ProfilFiscal | null): Promise<void> {
-  const { error } = await db().from('dossiers').update({ profil_fiscal: profil ?? null }).eq('id', dossierId);
-  if (error) throw error;
+  await majLigneDossier(dossierId, { profil_fiscal: profil ?? null });
 }
 
 /** Renomme un dossier. */
 export async function renommerDossierDb(dossierId: string, nom: string): Promise<void> {
-  const { error } = await db().from('dossiers').update({ nom }).eq('id', dossierId);
-  if (error) throw error;
+  await majLigneDossier(dossierId, { nom });
 }
 
 /** Met à jour les créances clients (facturé non encaissé) saisies à la main. */
