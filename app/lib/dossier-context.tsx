@@ -108,6 +108,8 @@ interface DossierContextValue {
   saisiesUrssafEnDoublon: MouvementPrevisionnel[];
   tableauDeBord: ReturnType<typeof calculerTableauDeBord>;
   chargement: boolean;
+  /** Message d'erreur si le chargement des dossiers (mode connecté) a échoué, sinon null. */
+  erreurChargement: string | null;
   connecte: boolean;
   ouvrirDossier: (id: string) => void;
   ajouterDossier: (nom: string, entreesBase: EntreesMoteur, metier?: string) => void;
@@ -175,6 +177,18 @@ function entreesVides(): EntreesMoteur {
   };
 }
 
+/** Workspace du mode connecté avant chargement : aucun dossier (jamais les dossiers de démo). */
+function workspaceVide(): Workspace {
+  return { role: 'daf', dossiers: [], actifId: '' };
+}
+
+function messageErreur(e: unknown): string {
+  if (e && typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') {
+    return (e as { message: string }).message;
+  }
+  return String(e);
+}
+
 function defautWorkspace(): Workspace {
   const dossiers: DossierEntry[] = dossiersDemo.map((d) => ({ ...d, previsionnels: [], planActions: [], moisClotureIndex: -1, dateBilan: '2025-12-31', exercice: 2025 }));
   return { role: 'daf', dossiers, actifId: dossiers[0].id };
@@ -183,8 +197,11 @@ function defautWorkspace(): Workspace {
 const DossierContext = createContext<DossierContextValue | null>(null);
 
 export function DossierProvider({ children }: { children: React.ReactNode }) {
-  const [ws, setWs] = useState<Workspace>(defautWorkspace);
+  // Mode connecté : on part d'un workspace vide. Les dossiers de démo ne doivent jamais
+  // s'afficher pendant le chargement, ni rester (et recevoir des saisies) s'il échoue.
+  const [ws, setWs] = useState<Workspace>(() => (supabaseConfigured ? workspaceVide() : defautWorkspace()));
   const [chargement, setChargement] = useState<boolean>(supabaseConfigured);
+  const [erreurChargement, setErreurChargement] = useState<string | null>(null);
   // Mode démo : tant que le localStorage n'a pas été relu, on n'y écrit rien (sinon le
   // workspace par défaut écrase les dossiers enregistrés si la page plante au 1er rendu).
   const [restaure, setRestaure] = useState(false);
@@ -203,6 +220,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         if (!annule) setWs({ role, dossiers, actifId });
       } catch (e) {
         console.error('Chargement des dossiers échoué', e);
+        if (!annule) setErreurChargement(messageErreur(e));
       } finally {
         if (!annule) setChargement(false);
       }
@@ -282,6 +300,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
       profilFiscal: actif?.entreesBase.profilFiscal,
       tableauDeBord: calculerTableauDeBord(entrees, actif?.moisClotureIndex ?? -1, moisCourant),
       chargement,
+      erreurChargement,
       connecte: supabaseConfigured,
       ouvrirDossier: (id) => setWs((s) => ({ ...s, actifId: id })),
 
@@ -505,7 +524,7 @@ export function DossierProvider({ children }: { children: React.ReactNode }) {
         supabase?.auth.signOut();
       },
     };
-  }, [ws, chargement, vuePeriode, moisPerso]);
+  }, [ws, chargement, erreurChargement, vuePeriode, moisPerso]);
 
   return <DossierContext.Provider value={value}>{children}</DossierContext.Provider>;
 }
