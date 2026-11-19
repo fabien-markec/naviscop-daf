@@ -5,7 +5,7 @@
 import type { EcritureFec } from './types.ts';
 import { MOIS } from '../types.ts';
 import { lignesOuverture } from './mapping.ts';
-import { ligneRejetee } from './parse.ts';
+import { ligneRejetee, lireDateFec } from './parse.ts';
 
 export interface MessageQualiteFec {
   niveau: 'info' | 'attention';
@@ -27,6 +27,8 @@ function chiffres(compteNum: string): string {
 function eur(n: number): string {
   return `${Math.round(n).toLocaleString('fr-FR')} €`;
 }
+
+const deux = (n: number) => String(n).padStart(2, '0');
 
 /**
  * @param ref date de référence (aujourd'hui) pour juger la fraîcheur — optionnelle.
@@ -51,6 +53,10 @@ export function diagnostiquerFec(
     });
   }
 
+  // Première et dernière dates réelles (hors à-nouveaux), clé AAAAMMJJ.
+  let premiereDate = Infinity;
+  let derniereDate = -Infinity;
+
   const ouverture = lignesOuverture(ecritures);
   for (const e of ecritures) {
     if (ligneRejetee(e) || ouverture.has(e)) continue;
@@ -59,6 +65,11 @@ export function diagnostiquerFec(
     if (m < 0 || m > 11) continue;
     nbParMois[m] += 1;
     if (chiffres(e.compteNum).startsWith('70')) caParMois[m] += e.credit - e.debit;
+    if (e.annee) {
+      const cle = e.annee * 10000 + (m + 1) * 100 + (lireDateFec(e.dateBrute)?.jour ?? 1);
+      if (cle < premiereDate) premiereDate = cle;
+      if (cle > derniereDate) derniereDate = cle;
+    }
   }
 
   const anneeExercice = Number(
@@ -81,6 +92,24 @@ export function diagnostiquerFec(
   const dernier = actifs[actifs.length - 1];
   const messages: MessageQualiteFec[] = [...messagesRejet];
   const moisSuspects: number[] = [];
+
+  // Dates réelles : année, mois (1-12) et jour de la première et de la dernière écriture.
+  const dateDe = (cle: number) => ({ a: Math.floor(cle / 10000), m: Math.floor(cle / 100) % 100, j: cle % 100 });
+  const debut = Number.isFinite(premiereDate) ? dateDe(premiereDate) : null;
+  const fin = Number.isFinite(derniereDate) ? dateDe(derniereDate) : null;
+  const derniereEcriture = fin ? `le ${deux(fin.j)}/${deux(fin.m)}/${fin.a}` : `en ${MOIS[dernier]}`;
+
+  // Exercice non civil : les mois sont rangés par mois civil (pas de réindexation), on prévient.
+  if (debut && fin && debut.a !== fin.a) {
+    const nbMois = (fin.a - debut.a) * 12 + fin.m - debut.m + 1;
+    const periode = `${deux(debut.m)}/${debut.a} → ${deux(fin.m)}/${fin.a}`;
+    messages.push({
+      niveau: 'attention',
+      texte: nbMois <= 12
+        ? `Exercice décalé (${periode}) : les mois sont rangés par mois civil, la lecture mois par mois est faussée.`
+        : `Exercice de ${nbMois} mois (${periode}) : les mois sont rangés par mois civil et ceux de même nom sont additionnés, la lecture mois par mois est faussée.`,
+    });
+  }
 
   // Médiane du CA sur les mois actifs, hors dernier mois (souvent partiel).
   const caPourMediane = actifs
@@ -115,19 +144,22 @@ export function diagnostiquerFec(
     });
   }
 
-  // Fraîcheur.
-  if (ref && anneeExercice === ref.annee) {
-    const manque = ref.moisIndex - dernier;
+  // Fraîcheur, jugée sur la vraie dernière écriture (et non sur le dernier mois civil rempli).
+  const anneeFin = fin?.a ?? anneeExercice;
+  const moisFin = fin ? fin.m - 1 : dernier;
+  if (ref && anneeFin === ref.annee) {
+    const manque = ref.moisIndex - moisFin;
     if (manque >= 2) {
       messages.push({
         niveau: 'attention',
-        texte: `Les données s'arrêtent en ${MOIS[dernier]}. Il manque environ ${manque} mois pour être à jour (nous sommes en ${MOIS[ref.moisIndex]}).`,
+        texte: `Les données s'arrêtent ${derniereEcriture}. Il manque environ ${manque} mois pour être à jour (nous sommes en ${MOIS[ref.moisIndex]}).`,
       });
     } else {
-      messages.push({ niveau: 'info', texte: `Données à jour : dernière écriture en ${MOIS[dernier]}.` });
+      messages.push({ niveau: 'info', texte: `Données à jour : dernière écriture ${derniereEcriture}.` });
     }
-  } else if (ref && anneeExercice > 0 && anneeExercice < ref.annee) {
-    messages.push({ niveau: 'info', texte: `Exercice clos ${anneeExercice} (dernière écriture en ${MOIS[dernier]}).` });
+  } else if (ref && anneeFin > 0 && anneeFin < ref.annee) {
+    const exercice = debut && fin && debut.a !== fin.a ? `${debut.a}-${fin.a}` : String(anneeFin);
+    messages.push({ niveau: 'info', texte: `Exercice clos ${exercice} (dernière écriture ${derniereEcriture}).` });
   }
 
   return { anneeExercice, dernierMoisActif: dernier, moisSuspects, messages };

@@ -209,3 +209,50 @@ test('#11 — achat de VMP (512 → 503) : écriture en classe 5 mais vrai déca
   assert.equal(r.cash[5].decaissements, 10000);
   assert.equal(calculerTresorerie(r.soldeInitialTresorerie, r.cash).soldeFinAnnee, 10000);
 });
+
+test('#12 — exercice décalé (juillet → juin) : avertissement explicite et vraie dernière date', () => {
+  const lignes = [ENTETE_FEC, LF('AN', '0', '20240701', '512000', '10000,00', '0,00'), LF('AN', '0', '20240701', '110000', '0,00', '10000,00')];
+  for (let k = 0; k < 12; k++) {
+    const a = k < 6 ? 2024 : 2025;
+    const mo = ((6 + k) % 12) + 1;
+    const d = `${a}${String(mo).padStart(2, '0')}${k === 11 ? '27' : '15'}`;
+    lignes.push(LF('BQ', String(k + 1), d, '512000', '1200,00', '0,00'), LF('BQ', String(k + 1), d, '706000', '0,00', '1000,00'), LF('BQ', String(k + 1), d, '445710', '0,00', '200,00'));
+  }
+  const ecritures = parseFec(lignes.join('\n'));
+  const d = diagnostiquerFec(ecritures, { annee: 2026, moisIndex: 10 });
+  const decale = d.messages.find((m) => m.texte.startsWith('Exercice décalé'));
+  assert.ok(decale, 'avertissement exercice décalé attendu');
+  assert.equal(decale!.niveau, 'attention');
+  assert.equal(decale!.texte, 'Exercice décalé (07/2024 → 06/2025) : les mois sont rangés par mois civil, la lecture mois par mois est faussée.');
+  assert.ok(d.messages.some((m) => m.texte === 'Exercice clos 2024-2025 (dernière écriture le 27/06/2025).'), JSON.stringify(d.messages));
+  assert.ok(!d.messages.some((m) => m.texte.includes('Décembre')));
+  // Pas de réindexation : les mois restent civils (décision en attente).
+  const r = construireEntreesDepuisFec(ecritures);
+  assert.equal(r.pnl[6].caHt, 1000); // juillet 2024 en index 6
+  assert.equal(r.pnl[5].caHt, 1000); // juin 2025 en index 5
+});
+
+test('#12 — exercice de plus de 12 mois signalé ; exercice civil ou année en cours : rien', () => {
+  const long = parseFec([ENTETE_FEC,
+    LF('VT', '1', '20240115', '706000', '0,00', '1000,00'),
+    LF('VT', '2', '20250620', '706000', '0,00', '1000,00'),
+  ].join('\n'));
+  const dl = diagnostiquerFec(long);
+  assert.ok(dl.messages.some((m) => m.niveau === 'attention' && m.texte.startsWith('Exercice de 18 mois (01/2024 → 06/2025)')), JSON.stringify(dl.messages));
+
+  const civil = parseFec([ENTETE_FEC,
+    LF('VT', '1', '20250115', '706000', '0,00', '1000,00'),
+    LF('VT', '2', '20251220', '706000', '0,00', '1000,00'),
+  ].join('\n'));
+  const dc = diagnostiquerFec(civil, { annee: 2026, moisIndex: 10 });
+  assert.ok(!dc.messages.some((m) => m.texte.includes('Exercice décalé') || m.texte.includes('mois (')));
+  assert.ok(dc.messages.some((m) => m.texte === 'Exercice clos 2025 (dernière écriture le 20/12/2025).'));
+
+  const enCours = parseFec([ENTETE_FEC,
+    LF('VT', '1', '20260115', '706000', '0,00', '1000,00'),
+    LF('VT', '2', '20261005', '706000', '0,00', '1000,00'),
+  ].join('\n'));
+  const de = diagnostiquerFec(enCours, { annee: 2026, moisIndex: 10 });
+  assert.ok(!de.messages.some((m) => m.texte.includes('Exercice')));
+  assert.ok(de.messages.some((m) => m.texte === 'Données à jour : dernière écriture le 05/10/2026.'));
+});
