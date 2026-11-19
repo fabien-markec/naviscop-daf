@@ -382,3 +382,20 @@ test('TVA — dossier non assujetti : charge au coût TTC, produit sans TVA enca
   assert.equal(a.pnl[3].autresAchatsChargesExternes, 100);
   assert.equal(a.cash[3].decaissements, 120);
 });
+
+test('échéancier URSSAF — appels, déjà prélevé, cotisations estimées, régularisation', async () => {
+  const { calculerEcheancierUrssaf } = await import('../src/urssaf.ts');
+  // Type Zoé : IR, échéancier saisi, bénéfice de 5 600 €/mois → cotisations ≈ 31 % (1 738 €/mois).
+  const e = appliquerChargesSocialesExploitant(base(5600, 0, profilIr()), -1);
+  const ech = calculerEcheancierUrssaf(e, 10)!;
+  assert.equal(ech.origineAppels, 'echeancier');
+  assert.equal(ech.jourPrelevement, 5);
+  assert.equal(ech.totalAppele, ECHEANCIER_URSSAF.reduce((a, b) => a + b, 0)); // 17 662
+  assert.equal(ech.resteAPrelever, 1866, 'seul décembre reste à prélever fin novembre');
+  assert.equal(ech.lignes[10].preleve, true);
+  assert.equal(ech.lignes[11].preleve, false);
+  proche(ech.cotisationsEstimees, 5600 * 12 * TAUX_BENEFICE);
+  proche(ech.regularisation!, 5600 * 12 * TAUX_BENEFICE - 17662, 'complément l’an prochain');
+  assert.ok(ech.regularisation! > 0);
+  assert.equal(calculerEcheancierUrssaf({ ...e, profilFiscal: undefined }), null);
+});

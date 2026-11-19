@@ -26,6 +26,7 @@ export * from './analyse/daf.ts';
 export * from './previsionnel.ts';
 export * from './investissements.ts';
 export * from './tva.ts';
+export * from './urssaf.ts';
 export * from './profil-fiscal.ts';
 
 import type { EntreesMoteur } from './types.ts';

@@ -37,6 +37,8 @@ export interface ProfilChargesSociales {
   tauxSurBenefice?: number;
   /** Réel IR : montants d'échéancier saisis à la main (12 mois). */
   echeancierManuel?: number[];
+  /** Jour de prélèvement URSSAF dans le mois (5 ou 20). Défaut 5. */
+  jourPrelevement?: number;
 }
 
 /** Impôt (sur le revenu ou sur les sociétés). */
