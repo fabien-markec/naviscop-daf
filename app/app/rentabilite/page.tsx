@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { ChevronRight, Plus, Trash2, Upload } from 'lucide-react';
 import {
   MOIS,
@@ -10,6 +11,9 @@ import {
   CATEGORIES_SANS_TVA,
   tauxCotisationsSurBenefice,
   montantSaisieMois,
+  planAmortissement,
+  echeancierEmprunt,
+  investissementValide,
   type MouvementPrevisionnel,
   type LignePnlMensuelle,
   type TypePrevisionnel,
@@ -165,7 +169,8 @@ const CATEGORIES_SAISIE: { valeur: CategorieCharge; label: string }[] = [
 ];
 
 export default function RentabilitePage() {
-  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal, moisClotureIndex } = useDossier();
+  const { entrees, entreesReel, majReelMois, tableauDeBord, previsionnels, ajouterPrevisionnel, supprimerPrevisionnel, majPrevisionnel, saisiesUrssafEnDoublon, vuePeriode, moisRef, profilFiscal, moisClotureIndex, exercice } = useDossier();
+  const annee = exercice || new Date().getFullYear();
   const { pnl } = tableauDeBord;
   const a = pnl.annuel;
   const pnlMensuel = entrees.pnl;
@@ -178,7 +183,8 @@ export default function RentabilitePage() {
   const rappelAnnee = (v: number) => (finAnnee ? 'projection sur l’année' : `cumulé · année : ${eur(v)}`);
   const postes = entrees.detail?.charges ?? [];
   // Saisies qui concernent le compte de résultat (hors mouvements bancaires purs, saisis dans Trésorerie).
-  const previsionnelsResultat = previsionnels.filter((mv) => mv.type !== 'mouvement_bancaire');
+  // Les investissements se gèrent sur leur page ; les mouvements bancaires dans Trésorerie.
+  const previsionnelsResultat = previsionnels.filter((mv) => mv.type !== 'mouvement_bancaire' && mv.type !== 'investissement');
 
   const [catOuverte, setCatOuverte] = useState<keyof LignePnlMensuelle | null>(null);
   const [posteOuvert, setPosteOuvert] = useState<string | null>(null);
@@ -430,7 +436,18 @@ export default function RentabilitePage() {
     const corrections = correctionsTableau(cat);
     const saisies = saisiesCategorie(cat);
     const postesC = postesCategorie(cat);
-    const vide = postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0;
+    // Investissements : dotations (plan d'amortissement) et intérêts d'emprunt, calculés.
+    const invests = previsionnels.filter((mv) => mv.type === 'investissement' && investissementValide(mv));
+    const masquerClotures = (valeurs: number[]) => valeurs.map((v, i) => (i <= moisClotureIndex ? 0 : v));
+    const lignesInvest =
+      cat === 'amortissements'
+        ? invests.map((mv) => ({ mv, badge: 'plan d’amortissement', valeurs: masquerClotures(planAmortissement(mv, annee).parMois) }))
+        : cat === 'chargesFinancieres'
+          ? invests
+              .filter((mv) => mv.investissement?.emprunt)
+              .map((mv) => ({ mv, badge: 'intérêts d’emprunt', valeurs: masquerClotures(echeancierEmprunt(mv.investissement!.emprunt!, annee).parMois.map((m) => m.interets)) }))
+          : [];
+    const vide = postesC.length === 0 && saisies.length === 0 && !ligneAuto(cat) && corrections.length === 0 && lignesInvest.length === 0;
     const plus = (
       <tr className="bg-navy/[0.025]">
         <td colSpan={nbColonnes} className="pb-2 pl-5 pt-1">
@@ -444,6 +461,11 @@ export default function RentabilitePage() {
           <span className="ml-2 text-[10.5px] text-slate-400">
             libellé libre, puis montants mois par mois{cat === 'amortissements' ? ' · sans effet sur la trésorerie' : ''}
           </span>
+          {(cat === 'amortissements' || cat === 'chargesFinancieres') && (
+            <Link href="/investissements" className="ml-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-brand hover:bg-brand/10">
+              <Plus className="h-3.5 w-3.5" /> Ajouter un investissement
+            </Link>
+          )}
         </td>
       </tr>
     );
@@ -473,6 +495,19 @@ export default function RentabilitePage() {
             titre: `Calculées automatiquement, ${sourceCotisations}. Pour les changer : taux de cotisations dans Paramétrage.`,
             valeurs: pnlMensuel.map((m) => m.dontChargesSocialesAuto ?? 0),
           })}
+        {lignesInvest.map(({ mv, badge, valeurs }) =>
+          ligneDetail({
+            cle: `invest-${mv.id}-${cat}`,
+            libelle: (
+              <>
+                {mv.libelle} <span className="rounded-full bg-violet-100 px-1.5 py-px text-[9.5px] font-medium text-violet-700">{badge}</span>
+              </>
+            ),
+            sousTitre: 'calculé depuis la page Investissements',
+            titre: `${mv.libelle} : modifiable dans la page Investissements`,
+            valeurs,
+          }),
+        )}
         {corrections.length > 0 &&
           ligneDetail({
             cle: 'corrections',
