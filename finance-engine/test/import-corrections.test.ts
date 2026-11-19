@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { parseMontant, parseFec, parseDate } from '../src/fec/parse.ts';
 import { construireEntreesDepuisFec } from '../src/fec/build.ts';
 import { diagnostiquerFec } from '../src/fec/qualite.ts';
-import { estJournalOuverture, lignesOuverture } from '../src/fec/mapping.ts';
+import { estJournalOuverture, lignesOuverture, categoriePourCompte } from '../src/fec/mapping.ts';
 
 test('#8 — parseMontant : séparateurs mixtes, parenthèses, signe en fin, espaces insécables', () => {
   assert.equal(parseMontant('1.234,56'), 1234.56);
@@ -129,4 +129,28 @@ test('#6 — à-nouveaux au code non standard reconnus par le libellé du journa
   assert.equal(r.cash[0].encaissements, 0);
   assert.equal(r.cash[1].encaissements, 1200);
   assert.equal(r.creancesClients, 800); // 2 000 d'ouverture − 1 200 encaissés
+});
+
+test('#5 — variation de stocks (603x) et remises obtenues (609x) en achats de marchandises / MP', () => {
+  for (const c of ['603100', '603200', '603700', '609100', '609700', '609800', '609000']) {
+    assert.equal(categoriePourCompte(c), 'achatsMarchandisesMp', c);
+  }
+  // Remises sur sous-traitance, matériel, fournitures non stockées : suivent 604 / 605 / 606.
+  for (const c of ['609400', '609500', '609600', '604000', '606100']) {
+    assert.equal(categoriePourCompte(c), 'autresAchatsChargesExternes', c);
+  }
+  // Inchangés (décision métier en attente) : 74 à 79 en autres produits, 69 hors résultat.
+  for (const c of ['740000', '781500', '791000']) assert.equal(categoriePourCompte(c), 'autresProduits', c);
+  assert.equal(categoriePourCompte('695000'), 'horsResultat');
+
+  // Commerce : ventes 200 000, achats 150 000, stock en hausse de 30 000 (6037 au crédit).
+  const fec = [ENTETE_FEC,
+    LF('VT', '1', '20251231', '707000', '0,00', '200000,00'),
+    LF('HA', '2', '20251231', '607000', '150000,00', '0,00'),
+    LF('OD', '3', '20251231', '603700', '0,00', '30000,00'),
+    LF('HA', '4', '20251231', '609700', '0,00', '2000,00'),
+  ].join('\n');
+  const r = construireEntreesDepuisFec(parseFec(fec));
+  assert.equal(r.pnl[11].achatsMarchandisesMp, 118000); // 150 000 − 30 000 − 2 000
+  assert.equal(r.pnl[11].autresAchatsChargesExternes, 0);
 });

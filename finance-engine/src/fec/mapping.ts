@@ -28,17 +28,32 @@ export function categoriePourCompte(compteNum: string): CategoriePnl {
   const p3 = c.slice(0, 3);
 
   // Classe 7 — produits
+  // TODO(décision métier en attente) : les comptes 71 à 79 (production stockée/immobilisée,
+  // subventions 74, autres produits 75, financiers 76, exceptionnels 77, reprises 78, transferts
+  // de charges 79) tombent dans « autresProduits », que le build additionne au CA. Les reprises
+  // et transferts ne sont pas du chiffre d'affaires : traitement à trancher, ne pas modifier ici
+  // sans cette décision.
   if (p2 === '70') return 'caHt';
   if (c.startsWith('7')) return 'autresProduits';
 
   // Classe 6 — charges
-  if (p3 === '601' || p3 === '602' || p3 === '607') return 'achatsMarchandisesMp';
+  // Coût d'achat des marchandises / matières : achats (601, 602, 607), variation de stocks (603)
+  // et rabais, remises, ristournes obtenus (609) qui viennent en déduction de ces achats.
+  // 6094, 6095, 6096 sont les remises sur 604, 605, 606 : elles suivent leur compte d'achat
+  // (charges externes), sinon une remise sur sous-traitance rendrait les achats négatifs.
+  if (p3 === '601' || p3 === '602' || p3 === '603' || p3 === '607') return 'achatsMarchandisesMp';
+  if (p3 === '609') {
+    const p4 = c.slice(0, 4);
+    return p4 === '6094' || p4 === '6095' || p4 === '6096' ? 'autresAchatsChargesExternes' : 'achatsMarchandisesMp';
+  }
   if (p2 === '60' || p2 === '61' || p2 === '62' || p2 === '65') return 'autresAchatsChargesExternes';
   if (p2 === '63') return 'impotsEtTaxes';
   if (p2 === '64') return 'salairesEtCharges';
   if (p2 === '66') return 'chargesFinancieres';
   if (p2 === '67') return 'chargesExceptionnelles';
   if (p2 === '68') return 'amortissements';
+  // TODO(décision métier en attente) : 69 (participation des salariés, impôt sur les bénéfices)
+  // reste hors résultat, donc ni dans le résultat net ni dans les décaissements de la balance.
 
   return 'horsResultat';
 }
