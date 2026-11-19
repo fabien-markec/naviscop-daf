@@ -131,8 +131,14 @@ export function parseFec(contenu: string): EcritureFec[] {
       credit = parseMontant(get(iCredit));
     } else if (iMontant >= 0) {
       const montant = parseMontant(get(iMontant));
-      const sens = get(iSens).toUpperCase();
-      if (sens.startsWith('C')) credit = Math.abs(montant);
+      const sens = get(iSens).toUpperCase().replace(/[−–]/g, '-').replace(/\s/g, '');
+      // Sens : « C » / « -1 » = crédit ; « D » / « +1 » / « 1 » = débit ; absent : signe du montant.
+      const estCredit = sens.startsWith('C') || sens === '-1' || sens === '-'
+        ? true
+        : sens.startsWith('D') || sens === '+1' || sens === '1' || sens === '+'
+          ? false
+          : montant < 0;
+      if (estCredit) credit = Math.abs(montant);
       else debit = Math.abs(montant);
     }
 
