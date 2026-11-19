@@ -2,7 +2,7 @@
  * Les 11 KPI essentiels (section 9 du cahier des charges).
  */
 import type { EntreesMoteur } from './types.ts';
-import { calculerPnl, chargesFixesAnnuelles } from './pnl.ts';
+import { calculerPnl } from './pnl.ts';
 import { calculerTresorerie, moisDuSolde } from './cashflow.ts';
 import { tresorerieApresFiscalite } from './profil-fiscal.ts';
 import { capaciteRemunerationTresorerie } from './remuneration.ts';
@@ -58,10 +58,7 @@ export function calculerKpis(entrees: EntreesMoteur, moisCourant = -1, moisClotu
   const horizon = (nbMois: number) => Math.min(depart + nbMois, soldesFin.length - 1);
 
   const tmcv = pnl.annuel.tauxMarqueBrute;
-  // Seuil de rentabilité : seulement les charges marquées fixes (même définition que l'alerte
-  // « charges fixes », décision de Fabien du 19/11). Sans aucune charge marquée fixe (dossier importé
-  // sans saisie), estimation sur les charges hors achats.
-  const seuilRentabilite = tmcv === 0 ? 0 : chargesFixesAnnuelles(entrees).montant / tmcv;
+  const seuilRentabilite = tmcv === 0 ? 0 : pnl.annuel.chargesFixesTotales / tmcv;
 
   const tresorerieDisponible = depart >= 0 ? soldesFin[depart] : dernierActif >= 0 ? soldesFin[dernierActif] : treso.soldeADate;
   const moisTresorerieAvance =
