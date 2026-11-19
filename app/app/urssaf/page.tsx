@@ -10,9 +10,9 @@ import { KpiCard, PageHeader, Section } from '@/components/ui';
 const date = (jour: number, mois: number, annee: number) => `${String(jour).padStart(2, '0')}/${String(mois + 1).padStart(2, '0')}/${annee}`;
 
 export default function UrssafPage() {
-  const { entrees, profilFiscal, majProfilFiscal, moisCourant, exercice } = useDossier();
+  const { entrees, profilFiscal, majProfilFiscal, moisCourant, exercice, moisClotureIndex } = useDossier();
   const annee = exercice || new Date().getFullYear();
-  const ech = useMemo(() => calculerEcheancierUrssaf(entrees, moisCourant), [entrees, moisCourant]);
+  const ech = useMemo(() => calculerEcheancierUrssaf(entrees, moisCourant, moisClotureIndex), [entrees, moisCourant, moisClotureIndex]);
 
   if (!profilFiscal || !ech) {
     return (
@@ -83,7 +83,7 @@ export default function UrssafPage() {
             }
           />
         ) : (
-          <KpiCard label="Régularisation" value="—" hint="pas de régularisation en micro" />
+          <KpiCard label="Régularisation" value="—" hint={profilFiscal.regimeFiscal === 'MICRO' ? 'pas de régularisation en micro' : 'saisissez l’échéancier ou la base appelée'} />
         )}
       </div>
 
@@ -231,7 +231,11 @@ export default function UrssafPage() {
 
       <Section title="Régularisation">
         {reg === undefined ? (
-          <p className="text-sm text-slate-700">En micro-entreprise, les cotisations sont calculées directement sur le chiffre d’affaires déclaré : il n’y a pas de régularisation.</p>
+          <p className="text-sm text-slate-700">
+            {profilFiscal.regimeFiscal === 'MICRO'
+              ? 'En micro-entreprise, les cotisations sont calculées directement sur le chiffre d’affaires déclaré : il n’y a pas de régularisation.'
+              : 'Vos appels sont ici calculés sur votre rémunération : saisissez votre échéancier URSSAF ou la base appelée pour estimer la régularisation de l’an prochain.'}
+          </p>
         ) : (
           <div className="space-y-2 text-sm text-slate-700">
             {ech.baseAppelee !== undefined ? (

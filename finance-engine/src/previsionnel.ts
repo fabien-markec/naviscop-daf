@@ -219,8 +219,10 @@ export function fusionnerPrevisionnels(
         break;
       }
       case 'investissement':
-        // Décaissement de trésorerie sans impact sur le résultat (immobilisation).
+        // Décaissement de trésorerie sans impact sur le résultat (immobilisation) ; la TVA de l'achat
+        // est récupérable si le dossier est assujetti.
         cash[i].decaissements += ttc;
+        if (assujetti) pnl[i].tvaDeductibleInvestissements = (pnl[i].tvaDeductibleInvestissements ?? 0) + (ttc - mv.montantHt);
         break;
 
       case 'mouvement_bancaire':
@@ -265,7 +267,7 @@ function appliquerInvestissement(
   }
 
   if (inv.emprunt && inv.emprunt.montant > 0) {
-    const ech = echeancierEmprunt(inv.emprunt, annee);
+    const ech = echeancierEmprunt(inv.emprunt, annee, inv.dateAchat);
     let resteAPayer = false;
     for (let m = moisClotureIndex + 1; m < 12; m++) {
       const e = ech.parMois[m];
@@ -287,22 +289,28 @@ function appliquerInvestissement(
  */
 export function appliquerCoutDirigeantIS(entrees: EntreesMoteur, moisClotureIndex = -1): EntreesMoteur {
   const p = entrees.profilFiscal;
-  const remu = entrees.parametrage.objectifRemunerationMensuelle || 0;
-  if (!p || p.regimeFiscal !== 'REEL_IS' || remu <= 0) return entrees;
+  const objectif = entrees.parametrage.objectifRemunerationMensuelle || 0;
+  if (!p || p.regimeFiscal !== 'REEL_IS' || objectif <= 0) return entrees;
   const taux = p.chargesSociales.tauxTnsSurRemuneration ?? 0.45;
-  const charges = remu * taux;
-  const cout = remu + charges; // rémunération + charges sociales patronales/personnelles
-  const pnl = entrees.pnl.map((m, i) =>
-    i > moisClotureIndex
-      ? {
-          ...m,
-          salairesEtCharges: m.salairesEtCharges + cout,
-          dontRemunerationDirigeant: (m.dontRemunerationDirigeant ?? 0) + remu,
-          dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + charges,
-        }
-      : m,
-  );
-  return { ...entrees, pnl };
+  const cash = entrees.cash.map((c) => ({ ...c }));
+  const pnl = entrees.pnl.map((m, i) => {
+    if (i <= moisClotureIndex) return m;
+    // Une rémunération déjà saisie ce mois-ci n'est pas recomptée : on ne complète que l'écart.
+    const dejaSaisie = m.dontRemunerationDirigeant ?? 0;
+    const complement = Math.max(0, objectif - dejaSaisie);
+    const charges = Math.max(objectif, dejaSaisie) * taux;
+    // La société verse la rémunération : elle sort de la trésorerie (les charges sociales sortent
+    // avec les prélèvements URSSAF projetés).
+    cash[i].decaissements += complement;
+    cash[i].dontRemunerationDirigeant = (cash[i].dontRemunerationDirigeant ?? 0) + complement;
+    return {
+      ...m,
+      salairesEtCharges: m.salairesEtCharges + complement + charges,
+      dontRemunerationDirigeant: dejaSaisie + complement,
+      dontChargesSocialesAuto: (m.dontChargesSocialesAuto ?? 0) + charges,
+    };
+  });
+  return { ...entrees, pnl, cash };
 }
 
 /**

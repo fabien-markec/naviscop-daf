@@ -58,18 +58,27 @@ export interface EcheancierUrssaf {
 
 const r = (n: number) => Math.round(n * 100) / 100;
 
-export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference = 11): EcheancierUrssaf | null {
+export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference = 11, moisClotureIndex = -1): EcheancierUrssaf | null {
   const profil = entrees.profilFiscal;
   if (!profil) return null;
   const proj = projeterFiscalite(entrees, profil);
   const origineAppels: EcheancierUrssaf['origineAppels'] =
     profil.regimeFiscal === 'MICRO' ? 'micro' : profil.chargesSociales.echeancierManuel?.some((v) => v > 0) ? 'echeancier' : 'taux';
   const surBenefice = profil.regimeFiscal === 'REEL_IR' ? cotisationsSurBeneficeCumule(entrees) : null;
+  // IS : les mois clôturés n'ont pas de cotisations « reprises » (elles sont dans le réalisé) ;
+  // on les estime au taux sur l'objectif de rémunération, pour comparer aux appels des 12 mois.
+  const estimeIS = (objectif: number) => objectif * (profil.chargesSociales.tauxTnsSurRemuneration ?? 0.45);
   let cumulAppele = 0;
   let cumulEstime = 0;
   const lignes: LigneEcheanceUrssaf[] = proj.parMois.map((m, i) => {
     const appel = r(m.urssaf);
-    const cotisationEstimee = r(surBenefice ? surBenefice[i] : (entrees.pnl[i].dontChargesSocialesAuto ?? 0));
+    const cotisationEstimee = r(
+      surBenefice
+        ? surBenefice[i]
+        : profil.regimeFiscal === 'REEL_IS' && i <= moisClotureIndex
+          ? estimeIS(entrees.parametrage.objectifRemunerationMensuelle || 0)
+          : (entrees.pnl[i].dontChargesSocialesAuto ?? 0),
+    );
     cumulAppele = r(cumulAppele + appel);
     cumulEstime = r(cumulEstime + cotisationEstimee);
     return { mois: i, appel, cotisationEstimee, cumulAppele, cumulEstime, preleve: i <= moisReference };
@@ -99,7 +108,12 @@ export function calculerEcheancierUrssaf(entrees: EntreesMoteur, moisReference =
     dejaPreleve,
     resteAPrelever: r(totalAppele - dejaPreleve),
     cotisationsEstimees: cumulEstime,
-    regularisation: micro ? undefined : r(cumulEstime - (cotisationsSurBase ?? totalAppele)),
+    // À l'IS sans échéancier ni base saisis, les appels sont calculés sur la rémunération elle-même :
+    // il n'y a pas de régularisation à estimer (l'écart ne serait que le décalage d'un mois).
+    regularisation:
+      micro || (profil.regimeFiscal === 'REEL_IS' && origineAppels === 'taux' && cotisationsSurBase === undefined)
+        ? undefined
+        : r(cumulEstime - (cotisationsSurBase ?? totalAppele)),
     tauxSurBenefice: profil.regimeFiscal === 'REEL_IR' ? tauxCotisationsSurBenefice(profil) : undefined,
     tauxSurRevenu,
     revenuEstime,

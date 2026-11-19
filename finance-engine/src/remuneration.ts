@@ -100,7 +100,9 @@ export function capaciteRemunerationTresorerie(entrees: EntreesMoteur, moisClotu
   const treso = calculerTresorerie(p.soldeInitialTresorerie, entrees.cash, moisDuSolde(p.dateSoldeInitial));
   const tf = entrees.profilFiscal ? tresorerieApresFiscalite(entrees, moisClotureIndex) : null;
   const soldeFinAnnee = tf ? tf.parMois[11].soldeApres : treso.parMois[11].soldeFin;
-  const remuDejaSaisie = entrees.pnl.reduce((a, m) => a + (m.dontRemunerationDirigeant ?? 0), 0);
+  // Rémunération réellement sortie de la trésorerie (saisies, ou objectif versé par la société à
+  // l'IS) : c'est elle qui a fait baisser le solde de fin d'année, on la réintègre.
+  const remuDejaSaisie = entrees.cash.reduce((a, c) => a + (c.dontRemunerationDirigeant ?? 0), 0);
   const seuilMinimal = (p.moisSecuriteTresorerie || 0) * treso.decaissementMensuelMoyen;
   const enveloppe = soldeFinAnnee + remuDejaSaisie - seuilMinimal;
   const tauxCharges = tauxChargesSurSupplement(entrees);

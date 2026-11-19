@@ -8,6 +8,7 @@ import { MOIS } from '../types.ts';
 import { calculerPnl, chargesFixesAnnuelles } from '../pnl.ts';
 import { calculerTresorerie, moisDuSolde } from '../cashflow.ts';
 import { calculerKpis } from '../kpi.ts';
+import { capaciteRemunerationTresorerie } from '../remuneration.ts';
 
 export interface AnalyseDaf {
   synthese: string;
@@ -112,8 +113,9 @@ export function analyserCommeDaf(entrees: EntreesMoteur): AnalyseDaf {
   }
 
   // --- Rémunération ---
-  const remuCibleAnnuelle = p.objectifRemunerationMensuelle * 12;
-  if (remuCibleAnnuelle > 0 && kpis.cashflowGenere < remuCibleAnnuelle) {
+  // Même capacité que le tableau de bord (formule de Michaël) : la CAF est déjà nette de la
+  // rémunération, la comparer à 12 × l'objectif la déduisait deux fois.
+  if (p.objectifRemunerationMensuelle > 0 && capaciteRemunerationTresorerie(entrees).mensuelle < p.objectifRemunerationMensuelle) {
     vigilance.push(`L'activité ne finance pas encore votre rémunération cible de ${eur(p.objectifRemunerationMensuelle)} par mois.`);
   }
 

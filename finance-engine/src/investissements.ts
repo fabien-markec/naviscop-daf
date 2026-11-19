@@ -74,7 +74,7 @@ export function lireDate(s: string | undefined): { a: number; m: number; j: numb
 /** Investissement exploitable (dates lisibles, durée positive). */
 export function investissementValide(mv: MouvementPrevisionnel): boolean {
   const inv = mv.investissement;
-  return !!inv && !!lireDate(inv.dateAchat) && !!lireDate(inv.dateMiseEnService || inv.dateAchat) && inv.dureeMois > 0;
+  return !!inv && !!lireDate(inv.dateAchat) && !!lireDate(inv.dateMiseEnService || inv.dateAchat) && Math.round(inv.dureeMois) >= 1;
 }
 
 /** Montant TTC de l'achat. */
@@ -142,12 +142,16 @@ export function planAmortissement(mv: MouvementPrevisionnel, exercice: number): 
       cumul = r2(cumul + dotation);
       return { annee, dotation, cumul, vnc: r2(base - cumul) };
     });
+  // Bien acheté pendant l'exercice : pas encore au bilan au 1er janvier ; acheté après : rien.
+  const achat = lireDate(inv.dateAchat)!;
+  const detenuDebut = achat.a < exercice;
+  const detenuFin = achat.a <= exercice;
   return {
     base,
     parMois,
     anterieur,
-    vncDebut: r2(base - anterieur),
-    vncFin: r2(base - anterieur - dotationExercice),
+    vncDebut: detenuDebut ? r2(base - anterieur) : 0,
+    vncFin: detenuFin ? r2(base - anterieur - dotationExercice) : 0,
     dateFin: `${Math.floor(dernierAbs / 12)}-${String((dernierAbs % 12) + 1).padStart(2, '0')}`,
     parAnnee,
   };
@@ -166,7 +170,7 @@ export interface EcheancierEmprunt {
 }
 
 /** Échéancier d'un emprunt à mensualités constantes, ramené à l'exercice. */
-export function echeancierEmprunt(e: EmpruntInvestissement, exercice: number): EcheancierEmprunt {
+export function echeancierEmprunt(e: EmpruntInvestissement, exercice: number, deblocage?: string): EcheancierEmprunt {
   const n = Math.round(e.dureeMois);
   const premiere = lireDate(e.premiereEcheance);
   const vide = { mensualite: 0, parMois: Array.from({ length: 12 }, () => ({ capital: 0, interets: 0, echeance: 0, restant: 0 })), restantDebut: 0, restantFin: 0, totalInterets: 0, dateFin: '' };
@@ -178,7 +182,10 @@ export function echeancierEmprunt(e: EmpruntInvestissement, exercice: number): E
   const parMois = vide.parMois.map((x) => ({ ...x }));
   let restant = e.montant;
   let totalInterets = 0;
-  let restantDebut = premierAbs >= debutExercice ? e.montant : 0;
+  // Déblocage : date fournie (achat), sinon un mois avant la 1re échéance.
+  const deb = lireDate(deblocage ?? '');
+  const debAbs = deb ? deb.a * 12 + deb.m : premierAbs - 1;
+  let restantDebut = debAbs >= debutExercice ? 0 : premierAbs >= debutExercice ? e.montant : 0;
   for (let k = 0; k < n; k++) {
     const abs = premierAbs + k;
     const interets = r2(restant * t);
@@ -192,8 +199,10 @@ export function echeancierEmprunt(e: EmpruntInvestissement, exercice: number): E
   }
   // Capital restant dû en fin d'exercice : après la dernière échéance payée au plus tard en décembre.
   let restantFin = restantDebut;
-  if (premierAbs > debutExercice + 11) restantFin = e.montant;
+  if (debAbs >= debutExercice && debAbs <= debutExercice + 11) restantFin = e.montant;
   for (let i = 0; i < 12; i++) if (parMois[i].echeance > 0) restantFin = parMois[i].restant;
+  // Emprunt débloqué après l'exercice : rien dû pendant l'exercice.
+  if (debAbs > debutExercice + 11) restantFin = 0;
   const dernierAbs = premierAbs + n - 1;
   return {
     mensualite,
