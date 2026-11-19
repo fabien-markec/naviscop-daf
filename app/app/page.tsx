@@ -238,8 +238,9 @@ export default function DashboardPage() {
           <KpiCard
             label="Cash-flow généré"
             value={eur(kpis.cashflowGenere)}
+            hint="capacité d’autofinancement, sur l’année"
             tone={kpis.cashflowGenere < 0 ? 'negative' : 'positive'}
-            info="L’argent que l’activité a réellement fait rentrer sur l’année. Calcul : solde de fin de mois en cours moins solde initial en début d’année."
+            info="La capacité d’autofinancement de l’exercice : ce que l’activité dégage elle-même pour rembourser les emprunts, investir ou se verser des dividendes. Calcul : résultat net de l’année (réalisé et prévisions) plus les dotations aux amortissements, qui sont des charges sans sortie d’argent."
           />
           <KpiCard
             label="Mois de tréso d’avance"
