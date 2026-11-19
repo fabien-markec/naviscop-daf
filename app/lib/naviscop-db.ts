@@ -119,6 +119,24 @@ function mapAction(r: Record<string, unknown>): ActionItem {
 
 // ---------- lecture ----------
 /**
+ * Lit toutes les lignes d'une requête par pages successives (`.range()`), jusqu'à épuisement.
+ * On avance du nombre de lignes réellement reçues : ça marche quel que soit le plafond du serveur.
+ */
+async function toutesLesLignes<T>(
+  requete: (de: number, a: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+  taillePage = 1000,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (;;) {
+    const { data, error } = await requete(out.length, out.length + taillePage - 1);
+    if (error) throw error;
+    const lot = (data ?? []) as T[];
+    if (lot.length === 0) return out;
+    out.push(...lot);
+  }
+}
+
+/**
  * Détermine le rôle de l'utilisateur connecté : « daf » s'il est DAF (propriétaire)
  * d'au moins un dossier ou n'a encore aucun dossier (il pourra en créer un) ; « client »
  * s'il n'est que membre-client de dossiers (accès invité, pas de création).
@@ -144,25 +162,32 @@ export async function chargerDossiers(): Promise<DossierRow[]> {
   if (!dossiers || dossiers.length === 0) return [];
 
   const ids = dossiers.map((d) => d.id as string);
+  // Chaque table est lue en entier, page par page : Supabase plafonne une réponse à 1000 lignes
+  // (max_rows), et 12 mois × 2 tables × N dossiers dépassent vite ce plafond. Un tri stable
+  // (clé unique) évite qu'une ligne saute ou soit lue deux fois d'une page à l'autre.
+  type Ligne = { dossier_id: string } & Record<string, unknown>;
   const [param, pnl, cash, prev, actions] = await Promise.all([
-    s.from('dossier_parametrage').select('*').in('dossier_id', ids),
-    s.from('dossier_pnl').select('*').in('dossier_id', ids),
-    s.from('dossier_cash').select('*').in('dossier_id', ids),
-    s.from('previsionnels').select('*').in('dossier_id', ids).order('created_at', { ascending: false }),
-    s.from('plan_actions').select('*').in('dossier_id', ids).order('created_at', { ascending: false }),
+    toutesLesLignes<Ligne>((de, a) => s.from('dossier_parametrage').select('*').in('dossier_id', ids).order('dossier_id').range(de, a)),
+    toutesLesLignes<Ligne>((de, a) => s.from('dossier_pnl').select('*').in('dossier_id', ids).order('dossier_id').order('mois').range(de, a)),
+    toutesLesLignes<Ligne>((de, a) => s.from('dossier_cash').select('*').in('dossier_id', ids).order('dossier_id').order('mois').range(de, a)),
+    toutesLesLignes<Ligne>((de, a) =>
+      s.from('previsionnels').select('*').in('dossier_id', ids).order('created_at', { ascending: false }).order('id').range(de, a),
+    ),
+    toutesLesLignes<Ligne>((de, a) =>
+      s.from('plan_actions').select('*').in('dossier_id', ids).order('created_at', { ascending: false }).order('id').range(de, a),
+    ),
   ]);
-  for (const r of [param, pnl, cash, prev, actions]) if (r.error) throw r.error;
 
-  const byId = <T extends { dossier_id: string }>(rows: T[] | null) => {
+  const byId = <T extends { dossier_id: string }>(rows: T[]) => {
     const m = new Map<string, T[]>();
-    for (const r of rows ?? []) (m.get(r.dossier_id) ?? m.set(r.dossier_id, []).get(r.dossier_id)!).push(r);
+    for (const r of rows) (m.get(r.dossier_id) ?? m.set(r.dossier_id, []).get(r.dossier_id)!).push(r);
     return m;
   };
-  const paramMap = byId(param.data as { dossier_id: string }[]);
-  const pnlMap = byId(pnl.data as { dossier_id: string }[]);
-  const cashMap = byId(cash.data as { dossier_id: string }[]);
-  const prevMap = byId(prev.data as { dossier_id: string }[]);
-  const actionMap = byId(actions.data as { dossier_id: string }[]);
+  const paramMap = byId(param);
+  const pnlMap = byId(pnl);
+  const cashMap = byId(cash);
+  const prevMap = byId(prev);
+  const actionMap = byId(actions);
 
   return dossiers.map((d) => {
     const p = paramMap.get(d.id as string)?.[0] ?? {};
