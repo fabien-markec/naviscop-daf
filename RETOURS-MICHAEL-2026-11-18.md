@@ -134,6 +134,7 @@ Michaël a masqué cette grille. Il demande si on peut l'intégrer au tableau «
 
 ### 16. Saisies manuelles : séparer charges et produits [05:55 → 06:10]
 Deux listes (ou deux onglets) : **Charges** d'un côté, **Produits** de l'autre. Code : `app/app/rentabilite/page.tsx:426`.
+**Fait (19/11, demande de Fabien).** Deux tableaux dans Rentabilité : « Produits saisis » (libellé, montant, facturé, encaissé, statut signé/prévu) et « Charges saisies » (libellé, montant, mois, catégorie, fixe/ponctuelle, délai de paiement), tout modifiable dans la ligne. Mention « ajusté certains mois » quand une saisie a été modifiée mois par mois.
 
 ---
 
