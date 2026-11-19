@@ -169,7 +169,10 @@ export function FormulaireProfil({
         ...(regime === 'REEL_IR'
           ? { tauxSurBenefice: tauxBenefice, tauxTnsSurRemuneration: Math.round((tauxBenefice / (1 - Math.min(0.9, tauxBenefice))) * 10000) / 10000 }
           : {}),
-        ...(regime === 'REEL_IR' && csManuel ? { echeancierManuel: csEch } : {}),
+        ...(regime !== 'MICRO' && csManuel ? { echeancierManuel: csEch } : {}),
+        // Réglés sur la page Échéancier URSSAF : conservés tels quels.
+        ...(regime !== 'MICRO' && profilInitial?.chargesSociales.baseAppelee ? { baseAppelee: profilInitial.chargesSociales.baseAppelee } : {}),
+        ...(profilInitial?.chargesSociales.jourPrelevement ? { jourPrelevement: profilInitial.chargesSociales.jourPrelevement } : {}),
       },
       impot: {
         periodicite: impotPeriode,
@@ -232,7 +235,7 @@ export function FormulaireProfil({
           {regime === 'MICRO'
             ? 'Cotisations calculées automatiquement sur le CA saisi dans Rentabilité.'
             : regime === 'REEL_IS'
-              ? 'Cotisations du dirigeant calculées sur la rémunération du mois précédent (M-1).'
+              ? 'Cotisations du dirigeant calculées sur la rémunération du mois précédent (M-1), ou échéancier URSSAF saisi à la main.'
               : 'Échéancier à saisir à la main, ou estimation par un taux sur la rémunération.'}
         </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -258,7 +261,7 @@ export function FormulaireProfil({
               <Pourcent value={tauxTns} onChange={setTauxTns} />
             </Champ>
           )}
-          {regime === 'REEL_IR' && (
+          {regime !== 'MICRO' && (
             <Champ label="Prélèvements URSSAF (trésorerie)">
               <select value={csManuel ? 'manuel' : 'taux'} onChange={(e) => setCsManuel(e.target.value === 'manuel')} className={cls}>
                 <option value="taux">Taux sur la rémunération</option>
@@ -277,7 +280,7 @@ export function FormulaireProfil({
             </Champ>
           </div>
         )}
-        {regime === 'REEL_IR' && csManuel && (
+        {regime !== 'MICRO' && csManuel && (
           <div className="mt-4">
             <p className="mb-2 text-[12.5px] font-medium text-navy">Échéancier URSSAF (montant par mois)</p>
             <Echeancier valeurs={csEch} onChange={setCsEch} />
