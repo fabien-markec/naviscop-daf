@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
+import { LogoMB } from '@/components/logo-mb';
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -63,9 +64,7 @@ function LoginForm() {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="card w-full max-w-sm p-8">
         <div className="mb-6 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-gradient-to-br from-brand to-brand-soft text-sm font-bold text-white">
-            D
-          </div>
+          <LogoMB className="h-9" />
           <span className="text-lg font-semibold tracking-tight text-navy">DAF de poche</span>
         </div>
         <h1 className="mb-1 text-xl font-semibold text-navy">Connexion</h1>

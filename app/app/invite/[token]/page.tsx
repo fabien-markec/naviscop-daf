@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { LogoMB } from '@/components/logo-mb';
 
 type Etat =
   | { statut: 'chargement' }
@@ -86,9 +87,7 @@ export default function InvitePage() {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="card w-full max-w-sm p-8">
         <div className="mb-6 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-gradient-to-br from-brand to-brand-soft text-sm font-bold text-white">
-            D
-          </div>
+          <LogoMB className="h-9" />
           <span className="text-lg font-semibold tracking-tight text-navy">DAF de poche</span>
         </div>
 
