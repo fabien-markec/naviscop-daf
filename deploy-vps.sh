@@ -17,7 +17,7 @@ SUPA_URL=https://srv1842768.hstgr.cloud
 
 echo "==> Vérifications locales (typecheck + tests moteur)"
 ( cd finance-engine && node --test >/dev/null 2>&1 && echo "    moteur OK" ) || { echo "    ÉCHEC tests moteur"; exit 1; }
-( cd app && node_modules/.bin/tsc.CMD --noEmit ) && echo "    typecheck OK" || { echo "    ÉCHEC typecheck"; exit 1; }
+( cd app && node_modules/.bin/tsc --noEmit ) && echo "    typecheck OK" || { echo "    ÉCHEC typecheck"; exit 1; }
 
 BUNDLE=$(mktemp -t naviscop-XXXXXX).bundle
 echo "==> Bundle git (main) -> $BUNDLE"
